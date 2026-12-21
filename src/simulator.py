@@ -1,14 +1,20 @@
 """가상 센서 데이터를 만든다.
 
-지금은 구역 A의 노드 하나가 평소(normal)에 보내는 값만 만든다.
+지금은 구역 A의 노드 하나가 평소(normal)와 화재(fire) 상황에 보내는 값을 만든다.
 
-    센서값 = 기준선 + 드리프트(느린 변화) + 노이즈(매초 작은 흔들림)
+    센서값 = 평소 값(기준선 + 드리프트 + 노이즈) + 상승폭 × 자극 세기
+
+한 회차는 세 구간으로 이어진다.
+
+    정상 구간(세기 0) → 자극 구간(0에서 1로 상승) → 회복 구간(다시 0으로 감소)
 """
 
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+SENSORS = ["temp", "hum", "smoke_raw", "gas_raw"]
 
 # 평소 센서값의 중심
 BASELINE = {"temp": 24.0, "hum": 40.0, "smoke_raw": 640, "gas_raw": 812}
@@ -19,6 +25,15 @@ DRIFT_PERIOD_S = 1200  # 한 번 오르내리는 데 걸리는 시간(초)
 
 # 노이즈: 매초 무작위로 흔들리는 정도(표준편차)
 NOISE_SIZE = {"temp": 0.1, "hum": 0.3, "smoke_raw": 6, "gas_raw": 6}
+
+# 상황별 상승폭: 자극 세기가 1일 때 평소 값에 더해지는 양
+RISE = {
+    "normal": {"temp": 0, "hum": 0, "smoke_raw": 0, "gas_raw": 0},
+    "fire": {"temp": 15, "hum": -8, "smoke_raw": 1500, "gas_raw": 800},
+}
+
+FLAME_LEVEL = 0.6  # 화재에서 자극 세기가 이 값을 넘으면 불꽃 센서가 1이 된다
+RECOVERY_S = 60  # 회복이 빠른 정도. 이 시간마다 세기가 약 37%로 줄어든다
 
 ADC_MAX = 4095  # STM32 12비트 ADC의 최댓값
 START_TS = 1767000000.0  # 시뮬레이션 시작 시각(유닉스 시간, 초)
@@ -38,40 +53,67 @@ def make_sensor(name, seconds, rng):
     return BASELINE[name] + drift + noise
 
 
-def make_normal_run(run_id, seconds=600, seed=0, zone="A", node="A1"):
-    """평소 상황 한 회차를 표(DataFrame)로 만든다. seed가 같으면 결과도 같다."""
-    rng = np.random.default_rng(seed)
+def make_level(before, stimulus, recovery):
+    """시간에 따른 자극 세기(0~1)를 만든다."""
+    return np.concatenate([
+        np.zeros(before),
+        np.linspace(0, 1, stimulus),
+        np.exp(-np.arange(1, recovery + 1) / RECOVERY_S),
+    ])
 
-    temp = make_sensor("temp", seconds, rng)
-    hum = make_sensor("hum", seconds, rng)
-    smoke = make_sensor("smoke_raw", seconds, rng)
-    gas = make_sensor("gas_raw", seconds, rng)
+
+def make_run(run_id, situation, seed=0, before=120, stimulus=240, recovery=240,
+             zone="A", node="A1"):
+    """한 회차를 표(DataFrame)로 만든다. seed가 같으면 결과도 같다.
+
+    situation은 RISE에 있는 상황 이름이고,
+    before, stimulus, recovery는 각 구간의 길이(초)다.
+    """
+    rng = np.random.default_rng(seed)
+    seconds = before + stimulus + recovery
+    t = np.arange(seconds)
+
+    values = {name: make_sensor(name, seconds, rng) for name in SENSORS}
+
+    # 회차마다 자극의 강도를 조금씩 다르게 한다.
+    strength = rng.uniform(0.7, 1.3)
+    level = make_level(before, stimulus, recovery)
+    for name in SENSORS:
+        values[name] = values[name] + RISE[situation][name] * strength * level
+
+    # 상황 이름은 자극 구간에만 붙이고, 앞뒤 구간은 normal로 둔다.
+    in_stimulus = (t >= before) & (t < before + stimulus)
+    label = np.where(in_stimulus, situation, "normal")
+
+    flame = (label == "fire") & (level > FLAME_LEVEL)
 
     return pd.DataFrame({
         "run_id": run_id,
         "node": node,
         "zone": zone,
-        "ts": START_TS + np.arange(seconds),
-        "temp": temp.round(1),
-        "hum": hum.clip(0, 100).round(1),
+        "ts": START_TS + t,
+        "temp": values["temp"].round(1),
+        "hum": values["hum"].clip(0, 100).round(1),
         # ADC 값은 0~4095 사이의 정수다.
-        "smoke_raw": smoke.round().clip(0, ADC_MAX).astype(int),
-        "gas_raw": gas.round().clip(0, ADC_MAX).astype(int),
-        "flame": 0,
-        "label": "normal",
+        "smoke_raw": values["smoke_raw"].round().clip(0, ADC_MAX).astype(int),
+        "gas_raw": values["gas_raw"].round().clip(0, ADC_MAX).astype(int),
+        "flame": flame.astype(int),
+        "label": label,
     })
 
 
 def main():
-    run = make_normal_run("normal_001", seed=1)
-
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    path = RAW_DIR / "normal_001.csv"
-    run.to_csv(path, index=False)
 
-    print(f"저장: {path} ({len(run)}행)")
-    print(run.head().to_csv(index=False))
-    print(run[["temp", "hum", "smoke_raw", "gas_raw"]].describe().round(1))
+    for seed, situation in enumerate(["normal", "fire"], start=1):
+        run_id = f"{situation}_001"
+        run = make_run(run_id, situation, seed=seed)
+        path = RAW_DIR / f"{run_id}.csv"
+        run.to_csv(path, index=False)
+
+        print(f"저장: {path} ({len(run)}행), 60초마다 한 줄씩 보기")
+        print(run[SENSORS + ["flame", "label"]].iloc[::60])
+        print()
 
 
 if __name__ == "__main__":
