@@ -69,6 +69,9 @@ RISE_PART = {
 FLAME_LEVEL = 0.6  # 화재에서 자극 세기가 이 값을 넘으면 불꽃 센서가 1이 된다
 RECOVERY_S = 60  # 회복이 빠른 정도. 이 시간마다 세기가 약 37%로 줄어든다
 
+MISSING_RATE = 0.01  # 메시지가 도착하지 않아 행이 통째로 빠지는 비율
+RUNS_PER_SITUATION = 20  # 상황마다 만들 회차 수
+
 ADC_MAX = 4095  # STM32 12비트 ADC의 최댓값
 START_TS = 1767000000.0  # 시뮬레이션 시작 시각(유닉스 시간, 초)
 
@@ -130,7 +133,7 @@ def make_node(node, situation, before, stimulus, recovery, rng):
 
 
 def make_run(run_id, situation, zone="A", seed=0,
-             before=120, stimulus=None, recovery=240):
+             before=120, stimulus=None, recovery=240, missing_rate=MISSING_RATE):
     """모든 구역의 한 회차를 표로 만든다. seed가 같으면 결과도 같다.
 
     situation은 RISE에 있는 상황 이름이고, zone은 그 상황이 일어나는 구역이다.
@@ -149,21 +152,31 @@ def make_run(run_id, situation, zone="A", seed=0,
     # 실제로 메시지가 도착하는 순서처럼 시간순으로 섞는다.
     run = pd.concat(tables).sort_values(["ts", "node"], ignore_index=True)
     run.insert(0, "run_id", run_id)
-    return run
+
+    # 통신이 가끔 끊기는 것처럼 일부 행을 무작위로 뺀다.
+    arrived = rng.random(len(run)) >= missing_rate
+    return run[arrived].reset_index(drop=True)
 
 
 def main():
     RAW_DIR.mkdir(parents=True, exist_ok=True)
+    zones = [node[0] for node in BASELINE]
     summary = {}
+    seed = 0
 
-    for seed, situation in enumerate(RISE, start=1):
-        run_id = f"{situation}_001"
-        run = make_run(run_id, situation, zone="A", seed=seed)
-        run.to_csv(RAW_DIR / f"{run_id}.csv", index=False)
-        summary[run_id] = run[run["zone"] == "A"][SENSORS + ["flame"]].max()
+    for situation in RISE:
+        rows = 0
+        for i in range(RUNS_PER_SITUATION):
+            seed += 1  # 회차마다 다른 시드를 써서 모두 다른 데이터가 되게 한다.
+            zone = zones[i % len(zones)]  # 사건 구역을 A, B, C, D 순서로 돌린다.
+            run_id = f"{situation}_{i + 1:03d}"
 
-    print(f"{RAW_DIR}에 {len(summary)}개 회차를 저장했다.")
-    print("사건이 일어난 구역 A의 센서 최댓값:")
+            run = make_run(run_id, situation, zone=zone, seed=seed)
+            run.to_csv(RAW_DIR / f"{run_id}.csv", index=False)
+            rows += len(run)
+        summary[situation] = {"runs": RUNS_PER_SITUATION, "rows": rows}
+
+    print(f"{RAW_DIR}에 {seed}개 회차를 저장했다.")
     print(pd.DataFrame(summary).T)
 
 
