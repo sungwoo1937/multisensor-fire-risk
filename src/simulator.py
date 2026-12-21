@@ -1,6 +1,7 @@
 """가상 센서 데이터를 만든다.
 
-지금은 구역 A의 노드 하나가 평소, 화재, 오경보 상황에 보내는 값을 만든다.
+구역 4개(A~D)에 노드가 하나씩 있다.
+한 회차에서 사건은 한 구역에서만 일어나고, 나머지 구역은 평소 상태다.
 
     센서값 = 평소 값(기준선 + 드리프트 + 노이즈) + 상승폭 × 자극 세기
 
@@ -16,8 +17,13 @@ import pandas as pd
 
 SENSORS = ["temp", "hum", "smoke_raw", "gas_raw"]
 
-# 평소 센서값의 중심
-BASELINE = {"temp": 24.0, "hum": 40.0, "smoke_raw": 640, "gas_raw": 812}
+# 노드별 기준선: 평소 센서값의 중심. 같은 센서라도 노드마다 조금씩 다르다.
+BASELINE = {
+    "A1": {"temp": 24.0, "hum": 40.0, "smoke_raw": 640, "gas_raw": 812},
+    "B1": {"temp": 23.2, "hum": 43.0, "smoke_raw": 560, "gas_raw": 900},
+    "C1": {"temp": 25.1, "hum": 37.5, "smoke_raw": 730, "gas_raw": 745},
+    "D1": {"temp": 24.5, "hum": 41.5, "smoke_raw": 605, "gas_raw": 860},
+}
 
 # 드리프트: 기준선에서 천천히 오르내리는 최대 폭
 DRIFT_SIZE = {"temp": 0.5, "hum": 1.5, "smoke_raw": 15, "gas_raw": 15}
@@ -30,6 +36,7 @@ NOISE_SIZE = {"temp": 0.1, "hum": 0.3, "smoke_raw": 6, "gas_raw": 6}
 RISE = {
     "normal": {"temp": 0, "hum": 0, "smoke_raw": 0, "gas_raw": 0},
     "fire": {"temp": 15, "hum": -8, "smoke_raw": 1500, "gas_raw": 800},
+    "gas_leak": {"temp": 0, "hum": 0, "smoke_raw": 0, "gas_raw": 1000},
     # 아래는 화재가 아닌데 경보가 울리기 쉬운 상황이다.
     "cooking_smoke": {"temp": 4, "hum": 0, "smoke_raw": 1000, "gas_raw": 100},
     "steam": {"temp": 1, "hum": 35, "smoke_raw": 250, "gas_raw": 0},
@@ -41,6 +48,7 @@ RISE = {
 STIMULUS_S = {
     "normal": 240,
     "fire": 240,
+    "gas_leak": 240,
     "cooking_smoke": 240,
     "steam": 240,
     "alcohol": 20,
@@ -51,6 +59,7 @@ STIMULUS_S = {
 RISE_PART = {
     "normal": 1.0,
     "fire": 1.0,
+    "gas_leak": 0.8,
     "cooking_smoke": 0.5,
     "steam": 0.1,
     "alcohol": 0.25,
@@ -66,7 +75,7 @@ START_TS = 1767000000.0  # 시뮬레이션 시작 시각(유닉스 시간, 초)
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 
 
-def make_sensor(name, seconds, rng):
+def make_sensor(node, name, seconds, rng):
     """센서 하나의 평소 값을 1초 간격으로 만든다."""
     t = np.arange(seconds)
 
@@ -75,7 +84,7 @@ def make_sensor(name, seconds, rng):
     drift = DRIFT_SIZE[name] * np.sin(2 * np.pi * t / DRIFT_PERIOD_S + start)
     noise = rng.normal(0, NOISE_SIZE[name], seconds)
 
-    return BASELINE[name] + drift + noise
+    return BASELINE[node][name] + drift + noise
 
 
 def make_level(before, stimulus, recovery, rise_part):
@@ -87,22 +96,12 @@ def make_level(before, stimulus, recovery, rise_part):
     ])
 
 
-def make_run(run_id, situation, seed=0, before=120, stimulus=None, recovery=240,
-             zone="A", node="A1"):
-    """한 회차를 표(DataFrame)로 만든다. seed가 같으면 결과도 같다.
-
-    situation은 RISE에 있는 상황 이름이고,
-    before, stimulus, recovery는 각 구간의 길이(초)다.
-    stimulus를 정하지 않으면 STIMULUS_S에 있는 길이를 쓴다.
-    """
-    if stimulus is None:
-        stimulus = STIMULUS_S[situation]
-
-    rng = np.random.default_rng(seed)
+def make_node(node, situation, before, stimulus, recovery, rng):
+    """노드 하나가 한 회차 동안 보내는 값을 표(DataFrame)로 만든다."""
     seconds = before + stimulus + recovery
     t = np.arange(seconds)
 
-    values = {name: make_sensor(name, seconds, rng) for name in SENSORS}
+    values = {name: make_sensor(node, name, seconds, rng) for name in SENSORS}
 
     # 회차마다 자극의 강도를 조금씩 다르게 한다.
     strength = rng.uniform(0.7, 1.3)
@@ -117,9 +116,8 @@ def make_run(run_id, situation, seed=0, before=120, stimulus=None, recovery=240,
     flame = (label == "fire") & (level > FLAME_LEVEL)
 
     return pd.DataFrame({
-        "run_id": run_id,
         "node": node,
-        "zone": zone,
+        "zone": node[0],  # "A1"의 첫 글자가 구역 이름이다.
         "ts": START_TS + t,
         "temp": values["temp"].round(1),
         "hum": values["hum"].clip(0, 100).round(1),
@@ -131,17 +129,41 @@ def make_run(run_id, situation, seed=0, before=120, stimulus=None, recovery=240,
     })
 
 
+def make_run(run_id, situation, zone="A", seed=0,
+             before=120, stimulus=None, recovery=240):
+    """모든 구역의 한 회차를 표로 만든다. seed가 같으면 결과도 같다.
+
+    situation은 RISE에 있는 상황 이름이고, zone은 그 상황이 일어나는 구역이다.
+    before, stimulus, recovery는 각 구간의 길이(초)다.
+    stimulus를 정하지 않으면 STIMULUS_S에 있는 길이를 쓴다.
+    """
+    if stimulus is None:
+        stimulus = STIMULUS_S[situation]
+
+    rng = np.random.default_rng(seed)
+    tables = []
+    for node in BASELINE:
+        node_situation = situation if node[0] == zone else "normal"
+        tables.append(make_node(node, node_situation, before, stimulus, recovery, rng))
+
+    # 실제로 메시지가 도착하는 순서처럼 시간순으로 섞는다.
+    run = pd.concat(tables).sort_values(["ts", "node"], ignore_index=True)
+    run.insert(0, "run_id", run_id)
+    return run
+
+
 def main():
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     summary = {}
 
     for seed, situation in enumerate(RISE, start=1):
         run_id = f"{situation}_001"
-        run = make_run(run_id, situation, seed=seed)
+        run = make_run(run_id, situation, zone="A", seed=seed)
         run.to_csv(RAW_DIR / f"{run_id}.csv", index=False)
-        summary[run_id] = run[SENSORS + ["flame"]].max()
+        summary[run_id] = run[run["zone"] == "A"][SENSORS + ["flame"]].max()
 
-    print(f"{RAW_DIR}에 {len(summary)}개 회차를 저장했다. 회차별 센서 최댓값:")
+    print(f"{RAW_DIR}에 {len(summary)}개 회차를 저장했다.")
+    print("사건이 일어난 구역 A의 센서 최댓값:")
     print(pd.DataFrame(summary).T)
 
 
