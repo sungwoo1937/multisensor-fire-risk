@@ -1,6 +1,6 @@
 """가상 센서 데이터를 만든다.
 
-지금은 구역 A의 노드 하나가 평소(normal)와 화재(fire) 상황에 보내는 값을 만든다.
+지금은 구역 A의 노드 하나가 평소, 화재, 오경보 상황에 보내는 값을 만든다.
 
     센서값 = 평소 값(기준선 + 드리프트 + 노이즈) + 상승폭 × 자극 세기
 
@@ -30,6 +30,31 @@ NOISE_SIZE = {"temp": 0.1, "hum": 0.3, "smoke_raw": 6, "gas_raw": 6}
 RISE = {
     "normal": {"temp": 0, "hum": 0, "smoke_raw": 0, "gas_raw": 0},
     "fire": {"temp": 15, "hum": -8, "smoke_raw": 1500, "gas_raw": 800},
+    # 아래는 화재가 아닌데 경보가 울리기 쉬운 상황이다.
+    "cooking_smoke": {"temp": 4, "hum": 0, "smoke_raw": 1000, "gas_raw": 100},
+    "steam": {"temp": 1, "hum": 35, "smoke_raw": 250, "gas_raw": 0},
+    "alcohol": {"temp": 0, "hum": 0, "smoke_raw": 0, "gas_raw": 900},
+    "heat": {"temp": 14, "hum": -6, "smoke_raw": 20, "gas_raw": 0},
+}
+
+# 상황별 자극 구간의 길이(초). 알코올만 짧게 튄다.
+STIMULUS_S = {
+    "normal": 240,
+    "fire": 240,
+    "cooking_smoke": 240,
+    "steam": 240,
+    "alcohol": 20,
+    "heat": 240,
+}
+
+# 자극 구간 중 세기가 1까지 오르는 데 쓰는 비율. 작을수록 급하게 오르고, 남은 시간은 1을 유지한다.
+RISE_PART = {
+    "normal": 1.0,
+    "fire": 1.0,
+    "cooking_smoke": 0.5,
+    "steam": 0.1,
+    "alcohol": 0.25,
+    "heat": 0.3,
 }
 
 FLAME_LEVEL = 0.6  # 화재에서 자극 세기가 이 값을 넘으면 불꽃 센서가 1이 된다
@@ -53,22 +78,26 @@ def make_sensor(name, seconds, rng):
     return BASELINE[name] + drift + noise
 
 
-def make_level(before, stimulus, recovery):
+def make_level(before, stimulus, recovery, rise_part):
     """시간에 따른 자극 세기(0~1)를 만든다."""
     return np.concatenate([
         np.zeros(before),
-        np.linspace(0, 1, stimulus),
+        np.linspace(0, 1 / rise_part, stimulus).clip(0, 1),
         np.exp(-np.arange(1, recovery + 1) / RECOVERY_S),
     ])
 
 
-def make_run(run_id, situation, seed=0, before=120, stimulus=240, recovery=240,
+def make_run(run_id, situation, seed=0, before=120, stimulus=None, recovery=240,
              zone="A", node="A1"):
     """한 회차를 표(DataFrame)로 만든다. seed가 같으면 결과도 같다.
 
     situation은 RISE에 있는 상황 이름이고,
     before, stimulus, recovery는 각 구간의 길이(초)다.
+    stimulus를 정하지 않으면 STIMULUS_S에 있는 길이를 쓴다.
     """
+    if stimulus is None:
+        stimulus = STIMULUS_S[situation]
+
     rng = np.random.default_rng(seed)
     seconds = before + stimulus + recovery
     t = np.arange(seconds)
@@ -77,7 +106,7 @@ def make_run(run_id, situation, seed=0, before=120, stimulus=240, recovery=240,
 
     # 회차마다 자극의 강도를 조금씩 다르게 한다.
     strength = rng.uniform(0.7, 1.3)
-    level = make_level(before, stimulus, recovery)
+    level = make_level(before, stimulus, recovery, RISE_PART[situation])
     for name in SENSORS:
         values[name] = values[name] + RISE[situation][name] * strength * level
 
@@ -104,16 +133,16 @@ def make_run(run_id, situation, seed=0, before=120, stimulus=240, recovery=240,
 
 def main():
     RAW_DIR.mkdir(parents=True, exist_ok=True)
+    summary = {}
 
-    for seed, situation in enumerate(["normal", "fire"], start=1):
+    for seed, situation in enumerate(RISE, start=1):
         run_id = f"{situation}_001"
         run = make_run(run_id, situation, seed=seed)
-        path = RAW_DIR / f"{run_id}.csv"
-        run.to_csv(path, index=False)
+        run.to_csv(RAW_DIR / f"{run_id}.csv", index=False)
+        summary[run_id] = run[SENSORS + ["flame"]].max()
 
-        print(f"저장: {path} ({len(run)}행), 60초마다 한 줄씩 보기")
-        print(run[SENSORS + ["flame", "label"]].iloc[::60])
-        print()
+    print(f"{RAW_DIR}에 {len(summary)}개 회차를 저장했다. 회차별 센서 최댓값:")
+    print(pd.DataFrame(summary).T)
 
 
 if __name__ == "__main__":

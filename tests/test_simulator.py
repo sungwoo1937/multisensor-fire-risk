@@ -5,6 +5,8 @@ import pytest
 
 from simulator import ADC_MAX, BASELINE, RISE, make_run
 
+FALSE_ALARMS = ["cooking_smoke", "steam", "alcohol", "heat"]
+
 COLUMNS = ["run_id", "node", "zone", "ts", "temp", "hum",
            "smoke_raw", "gas_raw", "flame", "label"]
 
@@ -74,3 +76,37 @@ def test_flame_only_late_in_fire():
     assert (run["flame"][:200] == 0).all()  # 정상 구간과 자극 전반
     assert (run["flame"][250:300] == 1).all()  # 자극 후반
     assert (run["flame"][300:] == 0).all()  # 회복 구간
+
+
+def biggest_change(situation, name):
+    """센서가 정상 구간의 평균에서 가장 크게 올라간 양을 구한다."""
+    run = make_run("test", situation, seed=3)
+    return run[name].max() - run[name][:120].mean()
+
+
+@pytest.mark.parametrize("situation", FALSE_ALARMS)
+def test_false_alarm_has_label_but_no_flame(situation):
+    run = make_run("test", situation)
+    assert set(run["label"]) == {"normal", situation}
+    assert (run["flame"] == 0).all()
+
+
+def test_each_false_alarm_moves_its_own_sensor():
+    # 조리 연기: 연기는 크게, 가스는 약하게 오른다.
+    assert biggest_change("cooking_smoke", "smoke_raw") > 500
+    assert biggest_change("cooking_smoke", "gas_raw") < 200
+    # 스팀: 습도가 크게 오른다.
+    assert biggest_change("steam", "hum") > 20
+    assert biggest_change("steam", "temp") < 3
+    # 알코올: 가스만 오른다.
+    assert biggest_change("alcohol", "gas_raw") > 500
+    assert biggest_change("alcohol", "smoke_raw") < 100
+    # 드라이기·난방: 온도만 오른다.
+    assert biggest_change("heat", "temp") > 8
+    assert biggest_change("heat", "smoke_raw") < 100
+    assert biggest_change("heat", "gas_raw") < 100
+
+
+def test_alcohol_is_short():
+    run = make_run("test", "alcohol")
+    assert (run["label"] == "alcohol").sum() == 20
