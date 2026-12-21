@@ -48,7 +48,7 @@ jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열
 
 ## 진행 상황
 
-가상 센서 시뮬레이터(Phase 1)를 마쳤고, 지금은 데이터 살펴보기(Phase 2) 단계입니다.
+가상 센서 시뮬레이터(Phase 1)와 데이터 살펴보기(Phase 2)를 마쳤고, 다음은 임계값 규칙(Phase 3)입니다.
 시뮬레이터는 구역 4개(A~D)에서 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
 데이터 형식은 [data/README.md](data/README.md), 실험 기록은 [docs/experiments.md](docs/experiments.md)에 있습니다.
 전체 계획은 [CLAUDE.md](CLAUDE.md)에 있습니다.
