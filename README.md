@@ -35,9 +35,18 @@ Homebrew로 설치했는데 `python3.14` 명령을 찾을 수 없으면 첫 줄�
 "$(brew --prefix python@3.14)/bin/python3.14" -m venv .venv
 ```
 
+## 실행
+
+가상환경을 켠 상태에서 실행합니다.
+
+```bash
+python src/simulator.py   # 가상 센서 데이터를 data/raw/에 저장
+python -m pytest          # 테스트
+```
+
 ## 진행 상황
 
-지금은 환경 설정(Phase 0) 단계이고, 다음은 가상 센서 시뮬레이터(Phase 1)입니다.
+가상 센서 시뮬레이터(Phase 1)를 만드는 중입니다. 지금은 구역 A의 평소(`normal`) 데이터만 만듭니다.
 전체 계획은 [CLAUDE.md](CLAUDE.md)에 있습니다.
 
 ## 결과
