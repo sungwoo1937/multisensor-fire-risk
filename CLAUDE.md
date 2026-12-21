@@ -42,7 +42,7 @@
 
 ## 4. 기술 스택
 
-- Python 3.11 이상, 가상환경(`venv`)
+- Python 3.12 이상(개발은 3.14), 가상환경(`venv`, 폴더 이름은 `.venv`)
 - 데이터: `numpy`, `pandas`, `matplotlib`
 - 모델: `scikit-learn` (랜덤 포레스트, Isolation Forest), 모델 저장은 `joblib`
 - 통신: Mosquitto(MQTT 브로커), `paho-mqtt`
@@ -143,9 +143,9 @@
 각 Phase를 끝내면 체크하고, 커밋하고, `docs/experiments.md`에 결과를 적는다.
 
 ### Phase 0. 환경과 Git
-- [ ] GitHub 계정, 저장소 생성, 로컬에 clone
-- [ ] `venv` 생성, `requirements.txt`, `.gitignore`
-- [ ] `README.md` 초안 (한 줄 소개, 목표, 한계)
+- [x] GitHub 계정, 저장소 생성, 로컬에 clone
+- [x] `venv` 생성, `requirements.txt`, `.gitignore`
+- [x] `README.md` 초안 (한 줄 소개, 목표, 한계)
 - [ ] 첫 커밋과 push, 커밋 메시지 규칙 익히기
 
 ### Phase 1. 가상 센서 시뮬레이터
@@ -197,6 +197,8 @@
 진행하면서 바꾼 결정과 이유를 날짜와 함께 적는다.
 
 - 2026-12-21: 하드웨어 없이 시뮬레이터로 시작. 모델은 랜덤 포레스트를 메인으로, 임계값 규칙을 기준선이자 안전망으로 유지.
+- 2026-12-21: Python 최소 버전을 3.11에서 3.12로 올림. `requirements.txt`에 고정한 numpy, scipy, scikit-learn 버전이 3.12 이상을 요구하기 때문.
+- 2026-12-21: 커밋 메시지는 `종류: 내용` 형식으로 씀. 종류는 `feat`(기능), `fix`(버그 수정), `docs`(문서), `test`(테스트), `chore`(설정·환경).
 
 ## 12. 나중에 실제 실험할 때 안전 메모
 
