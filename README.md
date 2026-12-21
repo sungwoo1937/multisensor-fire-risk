@@ -47,7 +47,7 @@ python -m pytest          # 테스트
 
 ## 진행 상황
 
-가상 센서 시뮬레이터(Phase 1)를 만드는 중입니다. 지금은 구역 A의 평소(`normal`), 화재(`fire`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
+가상 센서 시뮬레이터(Phase 1)를 만드는 중입니다. 지금은 구역 4개(A~D)에서 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
 전체 계획은 [CLAUDE.md](CLAUDE.md)에 있습니다.
 
 ## 결과
