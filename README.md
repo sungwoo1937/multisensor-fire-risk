@@ -16,6 +16,7 @@
 ## 한계
 
 - 데이터는 직접 만든 시뮬레이터에서 나옵니다. 모델은 시뮬레이터에 넣은 규칙을 다시 배우는 셈이므로, 여기서 나온 점수는 실제 화재 감지 성능이 아닙니다.
+- 상황별 센서 변화량은 임의로 정했습니다. 특히 오경보 상황은 센서 하나만 보면 화재와 헷갈리도록 일부러 만들었습니다.
 - 실제 성능은 실제 센서로 모은 데이터로 다시 검증해야 합니다.
 - 법정 소방설비를 대체하지 않는 보조 시스템을 가정합니다.
 
@@ -35,9 +36,20 @@ Homebrew로 설치했는데 `python3.14` 명령을 찾을 수 없으면 첫 줄�
 "$(brew --prefix python@3.14)/bin/python3.14" -m venv .venv
 ```
 
+## 실행
+
+가상환경을 켠 상태에서 실행합니다.
+
+```bash
+python src/simulator.py   # 가상 센서 데이터를 data/raw/에 저장
+python -m pytest          # 테스트
+```
+
 ## 진행 상황
 
-지금은 환경 설정(Phase 0) 단계이고, 다음은 가상 센서 시뮬레이터(Phase 1)입니다.
+가상 센서 시뮬레이터(Phase 1)를 마쳤고, 다음은 데이터 살펴보기(Phase 2)입니다.
+시뮬레이터는 구역 4개(A~D)에서 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
+데이터 형식은 [data/README.md](data/README.md), 실험 기록은 [docs/experiments.md](docs/experiments.md)에 있습니다.
 전체 계획은 [CLAUDE.md](CLAUDE.md)에 있습니다.
 
 ## 결과
