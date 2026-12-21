@@ -1,0 +1,17 @@
+# 설치: python -m pip install -r requirements.txt
+# Python 3.14.7에서 설치를 확인한 버전으로 고정했다.
+
+# 데이터 처리, 그래프
+numpy==2.5.5
+pandas==3.1.2
+matplotlib==3.11.2
+
+# 모델 학습, 모델 저장
+scikit-learn==1.10.0
+joblib==1.6.0
+
+# MQTT 통신
+paho-mqtt==2.2.0
+
+# 테스트
+pytest==9.2.0
