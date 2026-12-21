@@ -6,6 +6,9 @@ numpy==2.5.5
 pandas==3.1.2
 matplotlib==3.11.2
 
+# 주피터 노트북
+notebook==7.7.0
+
 # 모델 학습, 모델 저장
 scikit-learn==1.10.0
 joblib==1.6.0
