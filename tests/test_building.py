@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import building
+from evaluate_building import judge_alarms
 from building import DOORS, GAS, HEAT, LIVE_SITUATIONS, SMOKE, TEMP_MAX, ZONES, Event, make_building_run, make_events
 
 START = 100
@@ -68,3 +69,14 @@ def test_values_stay_in_range(situation):
 def test_same_seed_gives_same_run():
     assert fire(seed=5)[0].equals(fire(seed=5)[0])
     assert not fire(seed=5)[0].equals(fire(seed=6)[0])
+
+
+def test_cooking_alarm_is_not_fire_detection():
+    """요리 구역에서 먼저 울린 경보는 화재를 찾은 것이 아니라 잘못 울린 것으로 센다."""
+    events = [Event("cooking_smoke", "I", 60, 300), Event("fire", "B", 200, 400)]
+    run, truth = make_building_run("test", events, seed=1)
+    start = int(truth.hazard.any(axis=1).argmax())
+    assert judge_alarms({"I": 100, "B": start + 20}, run, truth, "fire_cooking") == (20, True)
+    assert judge_alarms({"B": start + 20}, run, truth, "fire_cooking") == (20, False)
+    assert judge_alarms({"I": 100}, run, truth, "fire_cooking") == (None, True)
+    assert judge_alarms({}, run, truth, "fire_cooking") == (None, False)

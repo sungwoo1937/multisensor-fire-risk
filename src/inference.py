@@ -101,16 +101,20 @@ class NodeMonitor:
         """특징을 모델에 넣어 상황별 확률을 구한다."""
         return ask_trees(self.model, features)
 
-    def ask_model(self):
-        """최근 30초의 특징을 모델에 넣어 (상황, 확신도, 위험도)를 구한다."""
+    def look(self):
+        """최근 30초의 특징을 구하고, 연기가 빠지는 중인지 본다."""
         ts = np.array([t for t, _ in self.recent])
         window = np.array([values for _, values in self.recent])
         rise = window[:, :len(SENSORS)] - self.rule.baseline[:len(SENSORS)]
+        self.window = ts, np.column_stack([rise, window[:, -1]])  # 특징 대신 값 자체를 보는 모델(cnn.py)이 쓴다
         features = window_features(ts, rise, flame=window[:, -1])
         self.clearing = (features["smoke_raw_slope"] < CLEARING["smoke_slope"]
                          and features["temp_mean"] < CLEARING["temp_mean"] and not features["flame_max"])
+        return features
 
-        chances = dict(zip(self.model.classes_, self.ask(features)))
+    def ask_model(self):
+        """최근 30초의 특징을 모델에 넣어 (상황, 확신도, 위험도)를 구한다."""
+        chances = dict(zip(self.model.classes_, self.ask(self.look())))
         label = max(chances, key=chances.get)
         return label, chances[label], 100 * sum(chances[name] for name in DANGER)
 
