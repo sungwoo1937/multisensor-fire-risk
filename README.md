@@ -52,9 +52,34 @@ python -m pytest          # 테스트
 jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열기
 ```
 
+## 실시간으로 실행 (MQTT)
+
+센서값을 전달하는 MQTT 브로커로 Mosquitto를 씁니다. Docker가 필요합니다. Mac에서 Colima를 쓴다면 먼저 `colima start`로 켭니다.
+
+```bash
+# 1. 브로커 켜기 (이 컴퓨터 안에서만 접속 가능)
+docker run -d --rm --name fire-mqtt -p 127.0.0.1:1883:1883 -v "$PWD/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2
+
+# 2. 추론 서비스 켜기 (python src/train_varied.py로 만든 모델이 필요)
+python src/inference.py
+
+# 3. 안전망 켜기 (다른 터미널에서). 추론 서비스가 멈춰도 규칙 경보를 울린다
+python src/safety.py
+
+# 4. 구역 B의 화재를 10배 속도로 보내기 (또 다른 터미널에서)
+#    --cut-at 260 을 붙이면 260초부터 구역 B의 센서가 끊긴다
+python src/publisher.py --situation fire --zone B --speed 10
+
+# 오가는 메시지를 직접 보려면
+docker exec -it fire-mqtt mosquitto_sub -t 'risk/#' -t 'alarm/#' -t 'status/#' -v
+
+# 5. 브로커 끄기
+docker stop fire-mqtt
+```
+
 ## 진행 상황
 
-가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 다음은 실시간 파이프라인(Phase 6)입니다. 이상 탐지(Phase 5)는 선택 단계입니다.
+가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 실시간 파이프라인(Phase 6)도 마쳤습니다. 다음은 대피 경로(Phase 7)입니다. 이상 탐지(Phase 5)는 선택 단계입니다.
 시뮬레이터는 구역 4개(A~D)에서 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
 데이터 형식은 [data/README.md](data/README.md), 실험 기록은 [docs/experiments.md](docs/experiments.md)에 있습니다.
 전체 계획은 [CLAUDE.md](CLAUDE.md)에 있습니다.
@@ -75,12 +100,12 @@ jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열
 
 | 오경보 회차 (평소에 울린 회차) | 노이즈 5배 | 노이즈 8배 |
 |---|---|---|
-| 임계값 규칙 (센서 두 개 이상) | 4/40 (0/10) | 8/40 (0/10) |
+| 임계값 규칙 (센서 두 개 이상) | 7/40 (0/10) | 9/40 (0/10) |
 | 랜덤 포레스트 | 40/40 (10/10) | 40/40 (10/10) |
-| 다양한 데이터로 학습 | 38/40 (9/10) | 40/40 (10/10) |
-| **다양한 데이터로 학습 + 15초 이어질 때만 경보** | 1/40 (0/10) | 20/40 (6/10) |
+| 다양한 데이터로 학습 | 40/40 (10/10) | 40/40 (10/10) |
+| **다양한 데이터로 학습 + 15초 이어질 때만 경보** | 1/40 (0/10) | 12/40 (1/10) |
 
 - 마지막 방식은 노이즈 5배까지는 규칙보다 빠르면서 오경보도 많지 않았습니다.
-- 노이즈가 8배로 학습 범위를 크게 벗어나면 AI는 평소에도 잘못 울렸습니다. 그래서 규칙 경보를 안전망으로 함께 둡니다.
+- 노이즈가 8배로 학습 범위를 크게 벗어나면 AI가 규칙보다 자주 잘못 울렸습니다. 그래서 규칙 경보를 안전망으로 함께 둡니다.
 
 다른 조건의 결과는 [docs/experiments.md](docs/experiments.md)에 있습니다.

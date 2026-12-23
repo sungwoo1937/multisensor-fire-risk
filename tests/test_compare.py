@@ -41,3 +41,4 @@ def test_score():
     assert result["오경보 회차"] == 1
     assert result["평균 지연(초)"] == 2
     assert result["평소에 울림"] == 0
+    assert result["위험 오답(초/회차)"] == 0.2  # 1초 / 4회차 = 0.25를 반올림한 값
