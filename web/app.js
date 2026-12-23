@@ -7,12 +7,14 @@ const BOX = { width: 144, height: 144 };  // 구역 상자
 const EXIT_BOX = { width: 84, height: 54 };
 let plan = null;
 const LEVELS = {  // 색만으로 구분하지 않도록 기호와 글자를 함께 쓴다.
-  safe: "✓ 평소", caution: "! 주의", danger: "▲ 위험", unknown: "? 확인 불가",
+  safe: "✓ 평소", check: "◆ 확인 필요", caution: "! 주의", danger: "▲ 위험", unknown: "? 확인 불가",
 };
 const LABELS = {
   normal: "이상 없음", fire: "화재 의심", gas_leak: "가스 누출 의심", cooking_smoke: "조리 연기",
   steam: "스팀", alcohol: "알코올", heat: "난방 열기", unknown: "AI 판단 없음",
 };
+const SENSORS = { temp: "온도", hum: "습도", smoke_raw: "연기", gas_raw: "가스" };
+const DIRECTIONS = { high: "높음", low: "낮음" };
 const PROGRAMS = { inference: "AI 추론", safety: "안전망", guide: "경로 안내" };
 
 const byId = (id) => document.getElementById(id);
@@ -45,15 +47,26 @@ function routeText(zone) {
   return zone.route ? zone.route.map(placeName).join(" → ") : "갈 수 있는 길이 없음";
 }
 
+// 평소와 다른 센서의 목록. 예: ["온도 낮음", "습도 낮음"]
+const unusualList = (zone) =>
+  Object.entries(zone.unusual).map(([name, direction]) => `${SENSORS[name]} ${DIRECTIONS[direction]}`);
+
+const showsUnusual = (zone) => ["check", "caution"].includes(zone.level) && unusualList(zone).length > 0;
+
 function detailText(zone) {
   if (zone.sensor_lost) return "센서 끊김";
   if (zone.alarms.length) return "경보: " + zone.alarms.join(", ");
+  if (showsUnusual(zone)) return `${unusualList(zone).join(", ")} · AI: ${LABELS[zone.label]}`;
   return zone.label ? LABELS[zone.label] : "위험도 값 없음";
 }
 
 // 평면도의 작은 상자에 들어갈 짧은 설명. 자세한 경보 이름은 표에 있다.
 function shortText(zone) {
   if (zone.alarms.length && !zone.sensor_lost) return `경보 ${zone.alarms.length}개`;
+  if (showsUnusual(zone)) {
+    const [first, ...others] = unusualList(zone);
+    return others.length ? `${first} 외 ${others.length}` : first;
+  }
   return detailText(zone);
 }
 

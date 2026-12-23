@@ -33,6 +33,7 @@ class Board:
     def __init__(self):
         self.risks = {}  # 구역 -> (메시지, 도착한 때)
         self.alarms = {}  # 구역 -> 안전망이 알린 경보 종류
+        self.unusual = {}  # 구역 -> (평소와 다른 센서, 도착한 때)
         self.routes = {}  # 구역 -> (메시지, 도착한 때)
         self.states = {}  # 노드나 프로그램 -> "online" 또는 "offline"
 
@@ -46,6 +47,7 @@ class Board:
             self.risks[name] = (message, now)
         elif kind == "alarm":
             self.alarms[name] = message["kinds"]
+            self.unusual[name] = (message.get("unusual", {}), now)
         elif kind == "route":
             self.routes[name] = (message, now)
         elif kind == "status":
@@ -63,6 +65,10 @@ class Board:
             if kind in self.alarms.get(zone, []) and name not in alarms:
                 alarms.append(name)
 
+        unusual, unusual_seen = self.unusual.get(zone, ({}, None))
+        if unusual_seen is None or now - unusual_seen > STALE_S:
+            unusual = {}
+
         lost = any(state == "offline" for node, state in self.states.items()
                    if node[0] == zone and node[1:].isdigit())
         if alarms or (fresh and risk["risk"] >= DANGER_RISK):
@@ -71,12 +77,14 @@ class Board:
             level = "unknown"  # 값이 없는 것을 안전하다고 보여 주지 않는다
         elif risk["risk"] >= CAUTION_RISK:
             level = "caution"
+        elif unusual:
+            level = "check"  # AI와 규칙은 위험하지 않다고 하지만 센서값이 평소와 다르다
         else:
             level = "safe"
 
         route, route_seen = self.routes.get(zone, ({}, None))
         route_fresh = route_seen is not None and now - route_seen <= STALE_S
-        return {"level": level, "alarms": alarms, "sensor_lost": lost,
+        return {"level": level, "alarms": alarms, "unusual": unusual, "sensor_lost": lost,
                 "risk": risk["risk"] if fresh else None,
                 "label": risk["label"] if fresh else None,
                 "route_known": route_fresh,

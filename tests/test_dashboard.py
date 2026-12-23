@@ -50,6 +50,20 @@ def test_safety_alarm_is_shown_without_inference():
     assert board.zone_view("B", now=0)["level"] == "unknown"
 
 
+def test_unusual_sensor_asks_for_check():
+    board = Board()
+    alarm = {"ts": time.time(), "kinds": [], "unusual": {"gas_raw": "low"}}
+    board.on_message("alarm/A", alarm, now=0)
+    assert board.zone_view("A", now=0)["level"] == "unknown"  # 위험도가 없으면 확인 불가가 먼저다
+    for value, level in [(0, "check"), (40, "caution"), (95, "danger")]:
+        board.on_message("risk/A", risk(value), now=0)
+        assert board.zone_view("A", now=0)["level"] == level
+
+    # 안전망이 멈춰 오래된 표시는 버린다.
+    board.on_message("risk/A", risk(0), now=10)
+    assert board.zone_view("A", now=10)["level"] == "safe"
+
+
 def test_old_retained_alarm_is_dropped():
     board = Board()
     board.on_message("alarm/A", {"ts": time.time() - 60, "kinds": ["fire"]}, now=0, retained=True)
