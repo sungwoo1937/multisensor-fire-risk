@@ -72,20 +72,23 @@ RECOVERY_S = 60  # 회복이 빠른 정도. 이 시간마다 세기가 약 37%�
 MISSING_RATE = 0.01  # 메시지가 도착하지 않아 행이 통째로 빠지는 비율
 RUNS_PER_SITUATION = 20  # 상황마다 만들 회차 수
 
+# 회차마다 자극의 강도를 이 범위에서 무작위로 고른다. 1이면 RISE의 상승폭 그대로다.
+STRENGTH_RANGE = (0.7, 1.3)
+
 ADC_MAX = 4095  # STM32 12비트 ADC의 최댓값
 START_TS = 1767000000.0  # 시뮬레이션 시작 시각(유닉스 시간, 초)
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 
 
-def make_sensor(node, name, seconds, rng):
+def make_sensor(node, name, seconds, rng, noise_scale=1):
     """센서 하나의 평소 값을 1초 간격으로 만든다."""
     t = np.arange(seconds)
 
     # 센서마다 시작 위치를 다르게 해서 모두 똑같이 움직이지 않게 한다.
     start = rng.uniform(0, 2 * np.pi)
     drift = DRIFT_SIZE[name] * np.sin(2 * np.pi * t / DRIFT_PERIOD_S + start)
-    noise = rng.normal(0, NOISE_SIZE[name], seconds)
+    noise = rng.normal(0, NOISE_SIZE[name] * noise_scale, seconds)
 
     return BASELINE[node][name] + drift + noise
 
@@ -99,15 +102,16 @@ def make_level(before, stimulus, recovery, rise_part):
     ])
 
 
-def make_node(node, situation, before, stimulus, recovery, rng):
+def make_node(node, situation, before, stimulus, recovery, rng,
+              noise_scale=1, strength_range=STRENGTH_RANGE):
     """노드 하나가 한 회차 동안 보내는 값을 표(DataFrame)로 만든다."""
     seconds = before + stimulus + recovery
     t = np.arange(seconds)
 
-    values = {name: make_sensor(node, name, seconds, rng) for name in SENSORS}
+    values = {name: make_sensor(node, name, seconds, rng, noise_scale) for name in SENSORS}
 
     # 회차마다 자극의 강도를 조금씩 다르게 한다.
-    strength = rng.uniform(0.7, 1.3)
+    strength = rng.uniform(*strength_range)
     level = make_level(before, stimulus, recovery, RISE_PART[situation])
     for name in SENSORS:
         values[name] = values[name] + RISE[situation][name] * strength * level
@@ -133,12 +137,14 @@ def make_node(node, situation, before, stimulus, recovery, rng):
 
 
 def make_run(run_id, situation, zone="A", seed=0,
-             before=120, stimulus=None, recovery=240, missing_rate=MISSING_RATE):
+             before=120, stimulus=None, recovery=240, missing_rate=MISSING_RATE,
+             noise_scale=1, strength_range=STRENGTH_RANGE):
     """모든 구역의 한 회차를 표로 만든다. seed가 같으면 결과도 같다.
 
     situation은 RISE에 있는 상황 이름이고, zone은 그 상황이 일어나는 구역이다.
     before, stimulus, recovery는 각 구간의 길이(초)다.
     stimulus를 정하지 않으면 STIMULUS_S에 있는 길이를 쓴다.
+    noise_scale과 strength_range는 더 어려운 데이터를 만들 때 바꾼다.
     """
     if stimulus is None:
         stimulus = STIMULUS_S[situation]
@@ -147,7 +153,8 @@ def make_run(run_id, situation, zone="A", seed=0,
     tables = []
     for node in BASELINE:
         node_situation = situation if node[0] == zone else "normal"
-        tables.append(make_node(node, node_situation, before, stimulus, recovery, rng))
+        tables.append(make_node(node, node_situation, before, stimulus, recovery, rng,
+                                noise_scale, strength_range))
 
     # 실제로 메시지가 도착하는 순서처럼 시간순으로 섞는다.
     run = pd.concat(tables).sort_values(["ts", "node"], ignore_index=True)
