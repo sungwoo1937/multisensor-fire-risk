@@ -16,7 +16,7 @@ def send_status(client, name, state):
 def connect(host="localhost", port=1883, topic=None, on_message=None, name=None):
     """브로커에 연결한다.
 
-    topic을 주면 그 토픽의 메시지가 올 때마다 on_message를 부른다.
+    topic(하나 또는 목록)을 주면 그 토픽의 메시지가 올 때마다 on_message를 부른다.
     name을 주면 연결될 때 online을 알리고, 갑자기 죽으면 브로커가 대신 offline을 알린다.
     """
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -28,7 +28,8 @@ def connect(host="localhost", port=1883, topic=None, on_message=None, name=None)
     def on_connect(client, userdata, flags, reason_code, properties):
         # 연결이 끊겼다가 다시 이어져도 구독이 유지되도록, 연결될 때마다 구독한다.
         if topic:
-            client.subscribe(topic)
+            topics = [topic] if isinstance(topic, str) else topic
+            client.subscribe([(one, 0) for one in topics])
         if name:
             send_status(client, name, "online")
 
