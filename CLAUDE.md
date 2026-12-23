@@ -75,6 +75,7 @@
 │   ├── alarm.py            # AI의 답이 15초 이어질 때만 경보
 │   ├── broker.py           # MQTT 브로커 연결 (publisher, inference가 함께 사용)
 │   ├── publisher.py        # 가상 센서값을 MQTT로 발행
+│   ├── safety.py           # AI 없이 규칙 경보와 센서 끊김을 지켜보는 안전망
 │   ├── inference.py        # MQTT 구독 → 추론 → 위험도 발행
 │   └── route.py            # 구역 그래프 + Dijkstra
 ├── notebooks/
@@ -100,7 +101,8 @@
 - MQTT 토픽
   - 센서값: `sensors/<zone>/<node>`
   - 위험도: `risk/<zone>` → `{"zone": "A", "ts": ..., "risk": 0~100, "label": "fire", "confidence": 0.87, "rule_alarm": false, "ai_alarm": true}`
-  - 상태: `status/<node>` (센서 끊김 등)
+  - 규칙 경보: `alarm/<zone>` → `{"zone": "A", "ts": ..., "alarm": true}` (AI와 상관없이 매초 보냄)
+  - 상태: `status/<node>` → `{"node": "A1", "ts": ..., "state": "offline"}` (센서 끊김. `inference`, `safety` 프로그램의 상태도 같은 형식)
 
 학습용 CSV는 위 필드에 `run_id`(실험 회차)와 `label`(상황)을 더한 형태로 저장한다.
 
@@ -192,7 +194,7 @@
 - [x] Mosquitto 설치, publisher로 가상 센서값 발행
 - [x] inference에서 구독 → 추론 → `risk/<zone>` 발행
 - [x] 알코올이 끝난 뒤 회복 구간을 가스 누출로 착각하는 문제 줄이기
-- [ ] fail-safe (센서 끊김, 추론 실패 시 규칙 경보 유지)
+- [x] fail-safe (센서 끊김, 추론 실패 시 규칙 경보 유지)
 
 ### Phase 7. 대피 경로
 - [ ] 모형 평면도를 그래프로 정의 (구역, 통로, 출구)
@@ -232,6 +234,8 @@
 - 2026-12-23: Mosquitto는 Homebrew 대신 Docker(Colima)로 실행함. 이 Mac(macOS 13)에서는 Homebrew로 설치하면 다른 패키지 14개를 새로 빌드하거나 업그레이드해야 하기 때문. 비밀번호가 없으므로 127.0.0.1에서만 접속하게 함. 팀에서 Raspberry Pi와 연결할 때는 비밀번호를 설정해야 함.
 - 2026-12-23: 위험도는 (화재 확률 + 가스 누출 확률) × 100으로 하고, 규칙 경보나 15초 이어진 AI 경보가 울리면 90 이상으로 올림. 어느 쪽이 울렸는지 알 수 있도록 `risk/<zone>` 메시지에 `rule_alarm`, `ai_alarm`을 더함.
 - 2026-12-23: 안전한 상황의 회복 구간은 `normal`로 학습에 넣음(위의 "회복 구간은 뺌" 결정을 바꿈). 알코올이 끝난 뒤를 가스 누출로 착각했기 때문. 화재와 가스 누출의 회복은 아직 위험할 수 있어 계속 뺌. F1은 이전과 비교할 수 있게 회복 구간을 빼고 계산하고, 대신 "위험 오답" 시간을 함께 잼.
+- 2026-12-23: 규칙 경보는 추론 서비스와 다른 프로그램(`safety.py`)에서 판단함. 추론 서비스가 통째로 죽어도 울려야 하기 때문. 10초 동안 값이 없으면 센서 끊김으로 보고, 센서가 끊겨도 울리던 경보는 끄지 않음.
+- 2026-12-23: 대피 경로(Phase 7)는 `status/inference`가 offline이면 마지막 위험도를 안전하다는 뜻으로 쓰지 않고 `alarm/<zone>`을 따라야 함.
 
 ## 12. 나중에 실제 실험할 때 안전 메모
 
