@@ -44,6 +44,7 @@ Homebrew로 설치했는데 `python3.14` 명령을 찾을 수 없으면 첫 줄�
 python src/simulator.py   # 가상 센서 데이터를 data/raw/에 저장
 python src/evaluate.py    # 임계값 규칙의 오경보와 감지 지연 측정
 python src/features.py    # 30초 윈도우의 특징을 뽑아 상황별로 비교
+python src/train.py       # 랜덤 포레스트를 학습하고 models/에 저장
 python -m pytest          # 테스트
 jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열기
 ```
