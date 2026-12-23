@@ -3,7 +3,7 @@
 import pandas as pd
 
 from baseline import THRESHOLDS, fire_alarm
-from simulator import RAW_DIR
+from dataset import load_runs
 
 FALSE_ALARMS = ["cooking_smoke", "steam", "alcohol", "heat"]
 
@@ -15,14 +15,6 @@ RULES = {
     "하나라도": (THRESHOLDS, 1),
     "두 개 이상": (THRESHOLDS, 2),
 }
-
-
-def load_runs():
-    """data/raw/의 모든 회차를 하나의 표로 읽는다."""
-    files = sorted(RAW_DIR.glob("*.csv"))
-    data = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
-    data["situation"] = data["run_id"].str[:-4]  # "fire_001" -> "fire"
-    return data
 
 
 def count_alarm_runs(data, alarm):
