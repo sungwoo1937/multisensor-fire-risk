@@ -14,7 +14,7 @@ import webbrowser
 from pathlib import Path
 
 from broker import connect
-from route import ZONES
+from floor_plan import ZONES
 from simulator import RISE
 
 SRC = Path(__file__).resolve().parent

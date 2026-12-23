@@ -11,7 +11,7 @@ from joblib import Parallel, delayed
 
 from evaluate import FALSE_ALARMS
 from features import make_windows
-from simulator import BASELINE, RISE, make_run
+from simulator import RISE, STUDY_NODES, make_run
 from train import MODEL_PATH, STEP_S, train_model
 
 VARIED_MODEL_PATH = MODEL_PATH.with_name("random_forest_varied.joblib")
@@ -28,7 +28,7 @@ STRENGTH_RANGE = (0.5, 1.5)
 def make_varied_runs(runs_per_situation=RUNS_PER_SITUATION):
     """조건이 회차마다 다른 학습용 회차들을 만든다."""
     rng = np.random.default_rng(FIRST_SEED)
-    zones = [node[0] for node in BASELINE]
+    zones = [node[0] for node in STUDY_NODES]
     runs = []
     for situation in RISE:
         for i in range(runs_per_situation):

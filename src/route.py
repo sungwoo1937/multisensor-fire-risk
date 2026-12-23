@@ -1,26 +1,12 @@
 """구역 지도에서 위험한 곳을 피해 출구까지 가는 길을 찾는다.
 
-    exit1 ── A ── B
-             │    │
-             C ── D ── exit2
-
-혼자 실행하면 몇 가지 상황에서 경로가 어떻게 달라지는지 보여 준다.
+지도는 floor_plan.py에 있다. 혼자 실행하면 몇 가지 상황에서 경로가 어떻게 달라지는지 보여 준다.
 """
 
 import heapq
 import math
 
-# 이어진 두 곳과 거리(m). 실제 평면도가 정해지면 여기만 바꾸면 된다.
-EDGES = {
-    ("A", "exit1"): 3,
-    ("A", "B"): 4,
-    ("A", "C"): 5,
-    ("B", "D"): 6,
-    ("C", "D"): 4,
-    ("D", "exit2"): 3,
-}
-EXITS = ["exit1", "exit2"]
-ZONES = sorted({place for edge in EDGES for place in edge} - set(EXITS))
+from floor_plan import EDGES, EXITS, ZONES
 
 RISK_WEIGHT = 3  # 위험도가 100이면 그 구역으로 가는 거리를 4배(1 + 3)로 여긴다
 KEEP_S = 5  # 더 나은 길이 이만큼(초) 이어질 때만 안내를 바꾼다
@@ -107,9 +93,9 @@ def show(route):
 def main():
     situations = {
         "평소": ({}, []),
-        "B의 위험도 60": ({"B": 60}, []),
         "A의 위험도 60": ({"A": 60}, []),
         "A에서 화재 경보": ({"A": 95}, ["A"]),
+        "D에서 화재 경보 (H는 막다른 방)": ({"D": 95}, ["D"]),
         "A와 D에서 화재 경보": ({"A": 95, "D": 95}, ["A", "D"]),
     }
     for name, (risks, blocked) in situations.items():

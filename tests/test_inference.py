@@ -7,7 +7,7 @@ from alarm import HOLD_S, hold_alarm
 from baseline import THRESHOLDS, LiveRule, fire_alarm
 from dataset import make_hard_runs
 from features import FEATURES, make_windows
-from inference import ALARM_RISK, NodeMonitor
+from inference import ALARM_RISK, NodeMonitor, ask_trees
 from simulator import make_run
 
 
@@ -48,6 +48,13 @@ def test_same_answer_as_file(model, fire_run):
     assert [r["ai_alarm"] for r in results.values()] == held.tolist()
     assert [r["rule_alarm"] for r in results.values()] == [rule_at[ts] for ts in results]
     assert held.any() and rule.any()  # 두 경보가 실제로 울리는 회차로 비교했는지
+
+
+def test_ask_trees_gives_same_chances_as_model(model, fire_run):
+    windows = make_windows(fire_run, step=20)
+    expected = model.predict_proba(windows[FEATURES])
+    for row, chances in zip(windows.to_dict("records"), expected):
+        assert ask_trees(model, row) == pytest.approx(chances)
 
 
 def test_alarm_raises_risk(model, fire_run):

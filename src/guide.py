@@ -8,7 +8,8 @@ import json
 import time
 
 from broker import close, connect
-from route import ZONES, RouteKeeper, show
+from floor_plan import ZONES
+from route import RouteKeeper, show
 
 NAME = "guide"  # status/guide로 상태를 알린다
 BLOCK_RISK = 90  # 위험도가 이 이상으로

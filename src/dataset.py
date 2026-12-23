@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from simulator import BASELINE, RAW_DIR, RISE, STRENGTH_RANGE, make_run
+from simulator import RAW_DIR, RISE, STRENGTH_RANGE, STUDY_NODES, make_run
 
 LAST_TRAIN_RUN = 14  # 상황마다 1~14번 회차는 학습용, 15~20번 회차는 테스트용
 
@@ -31,7 +31,7 @@ def split_runs(data):
 def make_hard_runs(first_seed, runs_per_situation=10,
                    noise_scale=1, fire_seconds=240, strength_range=STRENGTH_RANGE):
     """조건을 바꾼 새 회차들을 만든다. 용도마다 first_seed를 다르게 해서 회차가 겹치지 않게 한다."""
-    zones = [node[0] for node in BASELINE]
+    zones = [node[0] for node in STUDY_NODES]
     runs = []
     for situation in RISE:
         for i in range(runs_per_situation):
