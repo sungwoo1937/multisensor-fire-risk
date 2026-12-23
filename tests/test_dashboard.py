@@ -1,0 +1,77 @@
+"""화면에 보여 줄 구역 상태를 제대로 정하는지 확인한다."""
+
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from dashboard import STALE_S, Board, make_handler
+
+
+def risk(value, ai_alarm=False):
+    return {"risk": value, "label": "fire", "rule_alarm": False, "gas_alarm": False, "ai_alarm": ai_alarm}
+
+
+@pytest.mark.parametrize("value, level", [(5, "safe"), (30, "caution"), (89, "caution"), (90, "danger")])
+def test_level_follows_risk(value, level):
+    board = Board()
+    board.on_message("risk/A", risk(value), now=0)
+    assert board.zone_view("A", now=1)["level"] == level
+
+
+def test_missing_value_is_not_shown_as_safe():
+    board = Board()
+    assert board.zone_view("A", now=0)["level"] == "unknown"
+    board.on_message("risk/A", risk(0), now=0)
+    late = board.zone_view("A", now=STALE_S + 1)
+    assert late["level"] == "unknown" and late["risk"] is None
+
+    board.on_message("risk/A", risk(0), now=10)
+    board.on_message("status/A1", {"state": "offline"}, now=10)
+    assert board.zone_view("A", now=10)["level"] == "unknown"
+
+
+def test_alarm_stays_when_inference_stops():
+    board = Board()
+    board.on_message("risk/A", risk(95, ai_alarm=True), now=0)
+    view = board.zone_view("A", now=100)
+    assert view["level"] == "danger" and view["alarms"] == ["AI"] and view["risk"] is None
+
+
+def test_safety_alarm_is_shown_without_inference():
+    board = Board()
+    board.on_message("alarm/A", {"ts": time.time(), "kinds": ["gas"]}, now=0)
+    assert board.zone_view("A", now=0)["level"] == "danger"
+    assert board.zone_view("B", now=0)["level"] == "unknown"
+
+
+def test_old_retained_alarm_is_dropped():
+    board = Board()
+    board.on_message("alarm/A", {"ts": time.time() - 60, "kinds": ["fire"]}, now=0, retained=True)
+    assert board.zone_view("A", now=0)["alarms"] == []
+
+
+def test_no_way_out_differs_from_no_guide():
+    board = Board()
+    assert not board.zone_view("B", now=0)["route_known"]
+    board.on_message("route/B", {"ts": time.time(), "route": None}, now=0)
+    view = board.zone_view("B", now=0)
+    assert view["route_known"] and view["route"] is None
+
+
+def test_server_sends_only_listed_files():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Board()))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        assert set(json.load(urllib.request.urlopen(url + "/state"))["zones"]) == set("ABCD")
+        assert "<html" in urllib.request.urlopen(url + "/").read().decode()
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(url + "/../CLAUDE.md")
+    finally:
+        server.shutdown()
+        server.server_close()
