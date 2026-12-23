@@ -22,6 +22,12 @@ GAS_LOOKBACK_S = 30
 GAS_KEEP = 0.8
 GAS_HOLD_S = 45
 
+# 범위 규칙: 30초 평균이 기준선에서 이보다 많이 변한 상태가 15초 이어지면 "평소와 다름"으로 본다.
+# 평소 회차에서 본 가장 큰 변화의 약 1.15배다(docs/experiments.md의 Phase 5). 경보가 아니라 확인하라는 표시에만 쓴다.
+USUAL_CHANGE = {"temp": 1.3, "hum": 4.2, "smoke_raw": 46, "gas_raw": 50}
+RANGE_WINDOW_S = 30
+RANGE_HOLD_S = 15
+
 RESTART_S = 30  # 시각이 이보다 많이 뒤로 가면 센서가 다시 시작된 것으로 본다
 MIN_CALIBRATION_ROWS = 10  # 기준선을 재는 데 필요한 최소 값의 수
 
@@ -113,3 +119,31 @@ class LiveRule:
         if not staying or self.last_gas_off is None:
             self.last_gas_off = t
         return bool(t - self.last_gas_off >= GAS_HOLD_S)
+
+
+class RangeWatch:
+    """노드 하나의 값이 평소 범위를 벗어난 채로 이어지는지 지켜본다."""
+
+    def __init__(self):
+        self.recent = deque()  # 최근 30초의 (시각, 값)
+        self.last_usual = None  # 모든 센서가 마지막으로 평소 범위에 있던 시각
+
+    def update(self, t, message, baseline):
+        """평소와 다른 센서와 방향을 돌려준다. 예: {"gas_raw": "low"}. 평소와 같으면 빈 사전이다."""
+        self.recent.append((t, [message[name] for name in USUAL_CHANGE]))
+        while self.recent[0][0] <= t - RANGE_WINDOW_S:
+            self.recent.popleft()
+        if baseline is None:  # 기준선을 재는 중
+            return {}
+
+        mean = np.mean([values for _, values in self.recent], axis=0)
+        usual_mean = [baseline[LiveRule.COLUMNS.index(name)] for name in USUAL_CHANGE]
+        change = dict(zip(USUAL_CHANGE, mean - usual_mean))
+        unusual = {name: "high" if change[name] > 0 else "low"
+                   for name, limit in USUAL_CHANGE.items() if abs(change[name]) > limit}
+
+        if self.last_usual is None:
+            self.last_usual = t - 1
+        if not unusual:
+            self.last_usual = t
+        return unusual if t - self.last_usual >= RANGE_HOLD_S else {}

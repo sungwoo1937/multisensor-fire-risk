@@ -50,6 +50,7 @@ python src/route.py       # 상황별 대피 경로 (브로커 없이 실행)
 python src/evaluate_gas.py # 가스 누출 규칙의 성적
 python src/alarm.py       # 경보를 몇 초 이어질 때 울릴지 비교
 python src/compare.py     # 규칙과 AI 비교 (1분쯤 걸림)
+python src/anomaly.py     # 배운 적 없는 상황을 찾는 방법 비교 (30초쯤 걸림)
 python -m pytest          # 테스트
 jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열기
 ```
@@ -62,7 +63,7 @@ jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열
 python src/demo.py --situation fire --zone A
 ```
 
-`--situation alcohol`로 바꾸면 오경보 상황에서 안내가 바뀌지 않는 것을 볼 수 있습니다. `--zone D`로 바꾸면 막다른 방인 H의 나갈 길이 없어집니다. 모델이 없다면 먼저 `python src/train_varied.py`를 실행합니다.
+`--situation alcohol`로 바꾸면 오경보 상황에서 안내가 바뀌지 않는 것을 볼 수 있습니다. `--situation sensor_fault`로 바꾸면 AI가 놓치는 가스 센서 고장을 "확인 필요"로 표시하는 것을 볼 수 있습니다. `--zone D`로 바꾸면 막다른 방인 H의 나갈 길이 없어집니다. 모델이 없다면 먼저 `python src/train_varied.py`를 실행합니다.
 
 ### 평면도
 
@@ -111,7 +112,7 @@ docker stop fire-mqtt
 
 ## 진행 상황
 
-가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 실시간 파이프라인(Phase 6)도 마쳤고, 대피 경로(Phase 7)와 대시보드(Phase 8)까지 만들었습니다. 이상 탐지(Phase 5)는 선택 단계입니다.
+가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 실시간 파이프라인(Phase 6)도 마쳤고, 대피 경로(Phase 7)와 대시보드(Phase 8)까지 만들었습니다. 이상 탐지(Phase 5)는 시험해 보니 단순한 범위 규칙보다 못해서 쓰지 않기로 했고, 대신 범위 규칙을 대시보드의 "확인 필요" 표시로 넣었습니다.
 학습과 비교에 쓰는 데이터는 구역 4개(A~D)로 만들고, 실시간 데모는 평면도의 10개 구역을 모두 씁니다.
 시뮬레이터는 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
 데이터 형식은 [data/README.md](data/README.md), 실험 기록은 [docs/experiments.md](docs/experiments.md)에 있습니다.
@@ -135,8 +136,8 @@ docker stop fire-mqtt
 |---|---|---|
 | 임계값 규칙 (센서 두 개 이상) | 7/40 (0/10) | 9/40 (0/10) |
 | 랜덤 포레스트 | 40/40 (10/10) | 40/40 (10/10) |
-| 다양한 데이터로 학습 | 40/40 (10/10) | 40/40 (10/10) |
-| **다양한 데이터로 학습 + 15초 이어질 때만 경보** | 1/40 (0/10) | 12/40 (1/10) |
+| 다양한 데이터로 학습 | 37/40 (10/10) | 40/40 (10/10) |
+| **다양한 데이터로 학습 + 15초 이어질 때만 경보** | 1/40 (0/10) | 13/40 (2/10) |
 
 - 마지막 방식은 노이즈 5배까지는 규칙보다 빠르면서 오경보도 많지 않았습니다.
 - 노이즈가 8배로 학습 범위를 크게 벗어나면 AI가 규칙보다 자주 잘못 울렸습니다. 그래서 규칙 경보를 안전망으로 함께 둡니다.

@@ -1,6 +1,6 @@
 :root {
   --page: #f4f4f2; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --line: #d9d9d6;
-  --safe: #0aac23; --caution: #fbb315; --danger: #dc3c3d; --unknown: #8a8a8a; --route: #191919;
+  --safe: #0aac23; --caution: #fbb315; --danger: #dc3c3d; --unknown: #8a8a8a; --check: #257de0; --route: #191919;
 }
 @media (prefers-color-scheme: dark) {
   :root { --page: #101010; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --line: #3a3a3a; --route: #efefef; }
@@ -23,6 +23,7 @@ svg { width: 100%; height: auto; display: block; }
 .zone rect { fill: var(--surface); stroke-width: 5; }
 .zone .band { stroke: none; }
 .zone.safe rect { stroke: var(--safe); }        .zone.safe .band { fill: var(--safe); }
+.zone.check rect { stroke: var(--check); }      .zone.check .band { fill: var(--check); }
 .zone.caution rect { stroke: var(--caution); }  .zone.caution .band { fill: var(--caution); }
 .zone.danger rect { stroke: var(--danger); }    .zone.danger .band { fill: var(--danger); }
 .zone.unknown rect { stroke: var(--unknown); stroke-dasharray: 10 7; }
@@ -38,12 +39,13 @@ svg { width: 100%; height: auto; display: block; }
 
 #legend { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; margin: 8px 0 20px; padding: 0; color: var(--ink-2); font-size: 14px; }
 .dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; }
-.dot.safe { background: var(--safe); } .dot.caution { background: var(--caution); }
+.dot.safe { background: var(--safe); } .dot.check { background: var(--check); } .dot.caution { background: var(--caution); }
 .dot.danger { background: var(--danger); } .dot.unknown { background: var(--unknown); }
 table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
 th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--ink-2); font-weight: 500; font-size: 14px; }
 td small { color: var(--ink-2); display: block; }
+td:first-child, td:last-child { white-space: nowrap; }
 #log { list-style: none; margin: 0; padding: 0; max-height: 170px; overflow-y: auto; font-size: 14px; }
 #log li { padding: 3px 0; }
 #log time { color: var(--ink-2); margin-right: 8px; font-variant-numeric: tabular-nums; }

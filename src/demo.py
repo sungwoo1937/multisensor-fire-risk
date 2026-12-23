@@ -15,7 +15,7 @@ from pathlib import Path
 
 from broker import connect
 from floor_plan import ZONES
-from simulator import RISE
+from simulator import RISE, UNSEEN_RISE
 
 SRC = Path(__file__).resolve().parent
 READY_TIMEOUT_S = 30
@@ -41,7 +41,7 @@ def wait_until_ready(online, programs):
 
 def main():
     parser = argparse.ArgumentParser(description="화재 데모를 재생한다.")
-    parser.add_argument("--situation", choices=list(RISE), default="fire")
+    parser.add_argument("--situation", choices=[*RISE, *UNSEEN_RISE], default="fire")
     parser.add_argument("--zone", choices=ZONES, default="A")
     parser.add_argument("--speed", type=float, default=10, help="몇 배 빠르게 재생할지 (10 이하 추천)")
     parser.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않는다")

@@ -1,6 +1,7 @@
 """AI와 상관없이 따로 동작하는 안전망. 추론 서비스가 멈춰도 계속 돌아간다.
 
 - 규칙 경보(화재, 가스 누출)를 판단해 alarm/<zone>으로 보낸다.
+- 센서값이 평소 범위를 벗어나면 같은 메시지의 unusual에 적는다. 경보가 아니라 확인하라는 뜻이다.
 - 센서값이 오래 오지 않으면 status/<node>로 알린다.
 AI 모델을 쓰지 않으므로 모델 파일이 없거나 망가져도 켤 수 있다.
 """
@@ -9,7 +10,7 @@ import argparse
 import json
 import time
 
-from baseline import LiveRule
+from baseline import LiveRule, RangeWatch
 from broker import close, connect, send_status
 
 NAME = "safety"  # status/safety로 상태를 알린다
@@ -21,6 +22,8 @@ class SafetyNet:
 
     def __init__(self):
         self.rules = {}  # 노드 -> LiveRule
+        self.watches = {}  # 노드 -> RangeWatch
+        self.unusual = {}  # 노드 -> 평소와 다른 센서. 예: {"gas_raw": "low"}
         self.zones = {}  # 노드 -> 구역
         self.alarms = {}  # 노드 -> LiveRule의 판단. 예: {"fire": True, "gas": False}
         self.last_seen = {}  # 노드 -> 마지막 값이 도착한 때
@@ -30,8 +33,14 @@ class SafetyNet:
         """새 값을 받고 (다시 연결됐는지, 구역 경보가 바뀌었는지)를 돌려준다."""
         node, zone = message["node"], message["zone"]
         rule = self.rules.setdefault(node, LiveRule())
-        before = self.zone_alarm(zone)
+        before, previous_t = self.zone_alarm(zone), rule.t
         alarm = rule.update(message)
+
+        if rule.t < previous_t:  # 센서가 다시 시작돼 기준선을 다시 잰다
+            self.watches.pop(node, None)
+        if rule.t != previous_t:  # 늦거나 중복된 메시지는 세지 않는다
+            watch = self.watches.setdefault(node, RangeWatch())
+            self.unusual[node] = watch.update(rule.t, message, rule.baseline)
 
         first_time = node not in self.last_seen
         self.zones[node] = zone
@@ -50,6 +59,11 @@ class SafetyNet:
                  for kind, on in alarm.items() if on}
         return sorted(kinds)
 
+    def zone_unusual(self, zone):
+        """구역에서 평소와 다른 센서와 방향을 돌려준다."""
+        return {name: direction for node, unusual in list(self.unusual.items()) if self.zones[node] == zone
+                for name, direction in unusual.items()}
+
     def judged_zones(self):
         """기준선을 다 재서 경보를 판단할 수 있는 구역들."""
         return sorted({self.zones[node] for node in list(self.alarms)})
@@ -62,8 +76,9 @@ class SafetyNet:
         return silent
 
 
-def send_alarm(client, zone, kinds):
-    message = json.dumps({"zone": zone, "ts": round(time.time(), 1), "alarm": bool(kinds), "kinds": kinds})
+def send_alarm(client, zone, kinds, unusual):
+    message = json.dumps({"zone": zone, "ts": round(time.time(), 1), "alarm": bool(kinds), "kinds": kinds,
+                          "unusual": unusual})
     client.publish(f"alarm/{zone}", message, retain=True)
 
 
@@ -87,7 +102,7 @@ def main():
             print(f"{node}: 연결됨", flush=True)
         if changed:
             kinds = net.zone_alarm(zone)
-            send_alarm(client, zone, kinds)
+            send_alarm(client, zone, kinds, net.zone_unusual(zone))
             names = [{"fire": "화재", "gas": "가스 누출"}[kind] for kind in kinds]
             print(f"{net.rules[node].t:4.0f}초  구역 {zone}: 규칙 경보 {', '.join(names) or '꺼짐'}", flush=True)
 
@@ -98,7 +113,7 @@ def main():
             time.sleep(1)
             # 바뀌지 않아도 매초 다시 보낸다. 브로커가 다시 시작되거나 늦게 접속한 쪽도 경보를 알 수 있다.
             for zone in net.judged_zones():
-                send_alarm(client, zone, net.zone_alarm(zone))
+                send_alarm(client, zone, net.zone_alarm(zone), net.zone_unusual(zone))
             for node in net.find_silent(time.monotonic()):
                 send_status(client, node, "offline")
                 print(f"{node}: {SILENT_S}초 동안 값이 없음. 센서를 확인하세요.", flush=True)

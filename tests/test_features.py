@@ -78,3 +78,13 @@ def test_step_only_picks_fewer_windows():
     some = make_windows(run, step=5)
     kept = every[(every["ts"] - run["ts"].min()) % 5 == 0].reset_index(drop=True)
     assert some.equals(kept)
+
+
+def test_recovering_sensor_does_not_look_like_gas_leak():
+    # 고장 나서 700 낮아진 가스 값이 30초 동안 300 낮은 값까지 돌아오는 중
+    ts = np.arange(WINDOW_S)
+    rise = np.zeros((WINDOW_S, len(SENSORS)))
+    rise[:, SENSORS.index("gas_raw")] = np.linspace(-700, -300, WINDOW_S)
+    flame = np.zeros(WINDOW_S)
+    assert window_features(ts, rise, flame)["gas_raw_slope"] == 0
+    assert window_features(ts, rise, flame, cut_low=False)["gas_raw_slope"] > 10  # 자르지 않으면 급히 오르는 것으로 보인다

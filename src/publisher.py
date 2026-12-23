@@ -8,7 +8,7 @@ import json
 import time
 
 from broker import close, connect
-from simulator import BASELINE, RISE, SENSORS, make_run
+from simulator import BASELINE, RISE, SENSORS, UNSEEN_RISE, make_run
 
 FIELDS = ["node", "zone", "ts"] + SENSORS + ["flame"]
 
@@ -46,7 +46,7 @@ def publish_run(client, run, speed=1):
 
 def main():
     parser = argparse.ArgumentParser(description="가상 센서값을 MQTT로 보낸다.")
-    parser.add_argument("--situation", choices=list(RISE), default="fire", help="상황")
+    parser.add_argument("--situation", choices=[*RISE, *UNSEEN_RISE], default="fire", help="상황")
     parser.add_argument("--zone", choices=[node[0] for node in BASELINE], default="A", help="사건이 일어나는 구역")
     parser.add_argument("--speed", type=float, default=1, help="몇 배 빠르게 보낼지")
     parser.add_argument("--seed", type=int, default=20000, help="무작위 값의 시작 번호")

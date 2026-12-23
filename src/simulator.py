@@ -77,6 +77,16 @@ RISE_PART = {
     "heat": 0.3,
 }
 
+# 모델이 배우지 않은 상황. 이상 탐지를 시험할 때만 쓰고, 학습 데이터(RISE)에는 넣지 않는다.
+UNSEEN_RISE = {
+    "smolder": {"temp": 1, "hum": 0, "smoke_raw": 500, "gas_raw": 900},  # 훈소: 불꽃 없이 천천히 탐
+    "cold_air": {"temp": -8, "hum": -10, "smoke_raw": 0, "gas_raw": 0},  # 창문이 열려 찬 공기가 들어옴
+    "gas_heater": {"temp": 10, "hum": 15, "smoke_raw": 0, "gas_raw": 400},  # 환기 없이 켠 가스 난로
+    "sensor_fault": {"temp": 0, "hum": 0, "smoke_raw": 0, "gas_raw": -700},  # 가스 센서가 고장 나 값이 떨어짐
+}
+UNSEEN_STIMULUS_S = 240
+UNSEEN_RISE_PART = 0.5
+
 FLAME_LEVEL = 0.6  # 화재에서 자극 세기가 이 값을 넘으면 불꽃 센서가 1이 된다
 RECOVERY_S = 60  # 회복이 빠른 정도. 이 시간마다 세기가 약 37%로 줄어든다
 
@@ -123,9 +133,10 @@ def make_node(node, situation, before, stimulus, recovery, rng,
 
     # 회차마다 자극의 강도를 조금씩 다르게 한다.
     strength = rng.uniform(*strength_range)
-    level = make_level(before, stimulus, recovery, RISE_PART[situation])
+    level = make_level(before, stimulus, recovery, RISE_PART.get(situation, UNSEEN_RISE_PART))
+    rise = RISE.get(situation) or UNSEEN_RISE[situation]
     for name in SENSORS:
-        values[name] = values[name] + RISE[situation][name] * strength * level
+        values[name] = values[name] + rise[name] * strength * level
 
     # 상황 이름은 자극 구간에만 붙이고, 앞뒤 구간은 normal로 둔다.
     in_stimulus = (t >= before) & (t < before + stimulus)
@@ -152,13 +163,13 @@ def make_run(run_id, situation, zone="A", seed=0,
              noise_scale=1, strength_range=STRENGTH_RANGE, nodes=STUDY_NODES):
     """nodes에 있는 모든 노드의 한 회차를 표로 만든다. seed가 같으면 결과도 같다.
 
-    situation은 RISE에 있는 상황 이름이고, zone은 그 상황이 일어나는 구역이다.
+    situation은 RISE나 UNSEEN_RISE에 있는 상황 이름이고, zone은 그 상황이 일어나는 구역이다.
     before, stimulus, recovery는 각 구간의 길이(초)다.
     stimulus를 정하지 않으면 STIMULUS_S에 있는 길이를 쓴다.
     noise_scale과 strength_range는 더 어려운 데이터를 만들 때 바꾼다.
     """
     if stimulus is None:
-        stimulus = STIMULUS_S[situation]
+        stimulus = STIMULUS_S.get(situation, UNSEEN_STIMULUS_S)
     if zone not in [node[0] for node in nodes]:
         raise ValueError(f"구역 {zone}에는 노드가 없습니다.")
 
