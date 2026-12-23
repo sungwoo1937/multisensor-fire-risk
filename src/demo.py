@@ -80,7 +80,7 @@ def main():
         print(f"구역 {args.zone}에서 {args.situation} 상황을 재생합니다. "
               f"처음 {60 / args.speed:.0f}초는 기준선을 잽니다.", flush=True)
         programs["publisher"] = start("publisher", "--situation", args.situation, "--zone", args.zone,
-                                      "--seed", str(args.seed), "--fault", args.fault, *speed)
+                                      "--seed", str(args.seed), "--fault", args.fault, "--people", *speed)
         programs["publisher"].wait()
         print("재생이 끝났습니다. 화면을 다 보았으면 Ctrl + C로 끄세요.", flush=True)
         while True:

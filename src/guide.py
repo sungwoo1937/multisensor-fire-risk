@@ -169,7 +169,7 @@ def main():
 
     client = connect(args.host, args.port, topic=["risk/+", "alarm/+", "status/+", "control/+"], on_message=on_message, name=NAME)
     print("대피 경로를 안내합니다. 멈추려면 Ctrl + C", flush=True)
-    shown_routes, shown_blocked, sent_at = {}, [], 0
+    shown_routes, shown_blocked, sent, sent_at = {}, [], None, 0
     try:
         while True:
             routes, blocked = guide.update(clock())
@@ -180,10 +180,11 @@ def main():
                     print(f"{clock():4.0f}초  {zone}에서: {show(route)} {ADVICE[guide.advice[zone]]}", flush=True)
 
             # 바뀌면 바로 보내고, 바뀌지 않아도 매초 다시 보낸다.
-            if routes != shown_routes or time.monotonic() - sent_at >= 1:
+            guidance = (routes, blocked, dict(guide.advice), guide.evacuate)
+            if guidance != sent or time.monotonic() - sent_at >= 1:
                 for zone, route in routes.items():
                     send_route(client, zone, route, guide.advice[zone], zone in blocked, guide.evacuate)
-                sent_at = time.monotonic()
+                sent, sent_at = guidance, time.monotonic()
             shown_routes, shown_blocked = routes, blocked
             time.sleep(0.1)
     except KeyboardInterrupt:

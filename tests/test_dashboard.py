@@ -117,3 +117,21 @@ def test_server_sends_only_listed_files():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_people_disappear_if_demo_breaks_but_stay_after_it_ends():
+    board = Board()
+    assert board.view(0)["people"] is None
+    board.on_message("demo/people", {"done": False, "people": []}, now=0)
+    assert board.view(1)["people"] is not None and board.view(STALE_S + 1)["people"] is None
+    board.on_message("demo/people", {"done": True, "people": []}, now=0)
+    assert board.view(100)["people"] is not None
+
+
+@pytest.mark.parametrize("evacuate", [True, False])
+def test_blocked_zone_tells_if_evacuating(evacuate):
+    board = Board()
+    board.on_message("risk/A", risk(5), now=0)
+    board.on_message("route/A", {"ts": time.time(), "route": ["A", "exit1"], "blocked": True, "evacuate": evacuate}, now=0)
+    view = board.zone_view("A", now=0)
+    assert view["blocked"] and view["evacuate"] is evacuate and view["level"] == "caution"
