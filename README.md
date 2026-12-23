@@ -50,6 +50,7 @@ python src/route.py       # 상황별 대피 경로 (브로커 없이 실행)
 python src/evaluate_gas.py # 가스 누출 규칙의 성적
 python src/alarm.py       # 경보를 몇 초 이어질 때 울릴지 비교
 python src/compare.py     # 규칙과 AI 비교 (1분쯤 걸림)
+python src/anomaly.py     # 배운 적 없는 상황을 찾는 방법 비교 (30초쯤 걸림)
 python -m pytest          # 테스트
 jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열기
 ```
@@ -111,7 +112,7 @@ docker stop fire-mqtt
 
 ## 진행 상황
 
-가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 실시간 파이프라인(Phase 6)도 마쳤고, 대피 경로(Phase 7)와 대시보드(Phase 8)까지 만들었습니다. 이상 탐지(Phase 5)는 선택 단계입니다.
+가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 실시간 파이프라인(Phase 6)도 마쳤고, 대피 경로(Phase 7)와 대시보드(Phase 8)까지 만들었습니다. 이상 탐지(Phase 5)는 시험해 보니 단순한 범위 규칙보다 못해서 쓰지 않기로 했습니다.
 학습과 비교에 쓰는 데이터는 구역 4개(A~D)로 만들고, 실시간 데모는 평면도의 10개 구역을 모두 씁니다.
 시뮬레이터는 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
 데이터 형식은 [data/README.md](data/README.md), 실험 기록은 [docs/experiments.md](docs/experiments.md)에 있습니다.
