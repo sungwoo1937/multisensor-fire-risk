@@ -7,8 +7,7 @@ import argparse
 import json
 import time
 
-import paho.mqtt.client as mqtt
-
+from broker import connect
 from simulator import BASELINE, RISE, SENSORS, make_run
 
 FIELDS = ["node", "zone", "ts"] + SENSORS + ["flame"]
@@ -43,18 +42,6 @@ def publish_run(client, run, speed=1):
         if row["event_zone"] and row["label"] != situation:
             situation = row["label"]
             print(f"{t:4.0f}초  구역 {row['zone']}: {situation}", flush=True)
-
-
-def connect(host, port):
-    """브로커에 연결한다."""
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    try:
-        client.connect(host, port)
-    except OSError as error:
-        raise SystemExit(f"MQTT 브로커({host}:{port})에 연결할 수 없습니다. "
-                         f"브로커가 켜져 있는지 확인하세요. ({error})")
-    client.loop_start()  # 메시지를 주고받는 일을 뒤에서 계속 처리한다
-    return client
 
 
 def main():
