@@ -25,6 +25,9 @@ from train_varied import VARIED_MODEL_PATH, make_varied_runs
 CHOOSE_SEED = 7500  # 기준을 고를 때
 TEST_SEED = 15000  # 시험할 때. 14000번대는 평균 4개 모델을 더하기 전에 썼다
 
+# 분류 모델은 낮은 값을 자른 특징을 보고(features.py의 LOWEST_RISE), 나머지는 자르지 않은 특징을 본다.
+MODEL_FEATURES = [f"model_{name}" for name in FEATURES]
+
 MEANS = [f"{name}_mean" for name in SENSORS]
 MARGINS = np.arange(1, 5.01, 0.05)  # 범위 규칙: 평소에 본 가장 큰 변화의 몇 배까지 허용할지
 DETECTORS = {"이상 탐지(18개)": FEATURES, "이상 탐지(평균 4개)": MEANS}  # 이름: 모델이 볼 특징
@@ -40,11 +43,17 @@ def make_test_windows(situations, first_seed, runs, noise_scale):
                        seed=seed, noise_scale=noise_scale)
         if situation != "normal":  # 사건 회차는 사건이 일어난 구역만 본다
             run = run[run["zone"] == zones[i % len(zones)]]
-        return make_windows(run).assign(situation=situation)
+        windows = make_windows(run, cut_low=False).assign(situation=situation)
+        windows[MODEL_FEATURES] = make_windows(run)[FEATURES].to_numpy()
+        return windows
 
     jobs = [(situation, i) for situation in situations for i in range(runs)]
     tables = Parallel(n_jobs=4)(delayed(one)(s, i, first_seed + n) for n, (s, i) in enumerate(jobs))
     return pd.concat(tables, ignore_index=True)
+
+
+def ask_classifier(model, windows):
+    return model.predict(windows[MODEL_FEATURES].set_axis(FEATURES, axis=1))
 
 
 def train_detector(windows, features):
@@ -55,7 +64,7 @@ def train_detector(windows, features):
 
 def normal_windows():
     """분류 모델이 배운 것과 같은 회차에서 평소인 부분만 고른다."""
-    tables = Parallel(n_jobs=4)(delayed(make_windows)(run, STEP_S) for run in make_varied_runs())
+    tables = Parallel(n_jobs=4)(delayed(make_windows)(run, STEP_S, cut_low=False) for run in make_varied_runs())
     windows = pd.concat(tables, ignore_index=True)
     return windows[(windows["label"] == "normal") & ~windows["recovery"]]
 
@@ -97,7 +106,7 @@ class Methods:
         return -self.detectors[name].score_samples(windows[DETECTORS[name]])
 
     def answers(self, windows):
-        return {"분류 모델": self.classifier.predict(windows[FEATURES]) != "normal",
+        return {"분류 모델": ask_classifier(self.classifier, windows) != "normal",
                 "범위 규칙": self.range_score(windows) > self.margin,
                 **{name: self.anomaly_score(windows, name) > self.limits[name] for name in DETECTORS}}
 
@@ -144,7 +153,7 @@ def main():
                                    for name, answer in answers.items()}
                 if situation in UNSEEN_RISE:
                     event = windows[part & (windows["label"] != "normal")]
-                    share = pd.Series(classifier.predict(event[FEATURES])).value_counts(normalize=True).head(2)
+                    share = pd.Series(ask_classifier(classifier, event)).value_counts(normalize=True).head(2)
                     rows[situation]["분류 모델이 부른 이름"] = ", ".join(f"{k} {v:.0%}" for k, v in share.items())
         print(pd.DataFrame(rows).T.fillna("").to_string())
 

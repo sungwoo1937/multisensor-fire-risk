@@ -16,15 +16,22 @@ SENSORS = ["temp", "hum", "smoke_raw", "gas_raw"]
 # 1초에 이보다 많이 오르면 "오르는 중"으로 본다. 평소의 노이즈나 드리프트로는 넘지 않는 값이다.
 RISING_SLOPE = {"temp": 0.02, "smoke_raw": 1, "gas_raw": 1}
 
+# 분류 모델은 연기와 가스를 기준선보다 이만큼 낮은 값까지만 본다. 더 낮은 값은 위험 신호가 아니라 센서 고장이다.
+# 그대로 두면 고장 난 센서가 제자리로 돌아올 때 가스가 늘어나는 것으로 착각한다.
+LOWEST_RISE = {"temp": -np.inf, "hum": -np.inf, "smoke_raw": -50, "gas_raw": -50}
+
 FEATURES = [f"{name}_{kind}" for name in SENSORS for kind in ["mean", "max", "slope", "std"]]
 FEATURES += ["flame_max", "rising_count"]
 
 
-def window_features(ts, rise, flame):
+def window_features(ts, rise, flame, cut_low=True):
     """윈도우 하나의 특징을 구한다.
 
     ts는 시각, rise는 센서별로 오른 양(행: 시각, 열: SENSORS), flame은 불꽃 값이다.
+    cut_low가 True면 LOWEST_RISE보다 낮은 값을 자른다. 평소와 다른지 볼 때는 자르지 않아야 한다.
     """
+    if cut_low:
+        rise = np.maximum(rise, [LOWEST_RISE[name] for name in SENSORS])
     mean = rise.mean(axis=0)
     largest = rise.max(axis=0)
     std = rise.std(axis=0)
@@ -46,7 +53,7 @@ def window_features(ts, rise, flame):
     return features
 
 
-def make_windows(data, step=1):
+def make_windows(data, step=1, cut_low=True):
     """모든 회차와 노드에서 step초마다 윈도우를 하나씩 잘라 특징 표를 만든다.
 
     윈도우의 label은 마지막 1초의 상황이다. 즉 "지금 무슨 상황인가"를 맞히는 문제가 된다.
@@ -76,7 +83,7 @@ def make_windows(data, step=1):
             row = {"run_id": run_id, "node": node, "zone": node[0],
                    "ts": ts[end], "label": label[end],
                    "recovery": t[end] > event_end}
-            row.update(window_features(t[window], values[window], flame[window]))
+            row.update(window_features(t[window], values[window], flame[window], cut_low))
             rows.append(row)
     return pd.DataFrame(rows)
 

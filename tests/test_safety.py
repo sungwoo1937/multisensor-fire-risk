@@ -63,9 +63,10 @@ def feed(run):
     return found
 
 
-def test_unusual_same_as_file():
-    run = make_run("test", "cold_air", zone="B", seed=20001)
-    windows = make_windows(run)
+@pytest.mark.parametrize("situation", ["cold_air", "sensor_fault"])
+def test_unusual_same_as_file(situation):
+    run = make_run("test", situation, zone="B", seed=20001)
+    windows = make_windows(run, cut_low=False)
     over = (windows[[f"{name}_mean" for name in USUAL_CHANGE]].abs() > list(USUAL_CHANGE.values())).any(axis=1)
     held = hold_alarm(windows, over, RANGE_HOLD_S)
     found = feed(run)

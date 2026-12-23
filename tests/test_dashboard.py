@@ -55,6 +55,7 @@ def test_unusual_sensor_asks_for_check():
     alarm = {"ts": time.time(), "kinds": [], "unusual": {"gas_raw": "low"}}
     board.on_message("alarm/A", alarm, now=0)
     assert board.zone_view("A", now=0)["level"] == "unknown"  # 위험도가 없으면 확인 불가가 먼저다
+    assert board.zone_view("A", now=0)["unusual"] == {"gas_raw": "low"}  # 그래도 어떤 센서인지는 보여 준다
     for value, level in [(0, "check"), (40, "caution"), (95, "danger")]:
         board.on_message("risk/A", risk(value), now=0)
         assert board.zone_view("A", now=0)["level"] == level

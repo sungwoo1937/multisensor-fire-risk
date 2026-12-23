@@ -51,12 +51,12 @@ function routeText(zone) {
 const unusualList = (zone) =>
   Object.entries(zone.unusual).map(([name, direction]) => `${SENSORS[name]} ${DIRECTIONS[direction]}`);
 
-const showsUnusual = (zone) => ["check", "caution"].includes(zone.level) && unusualList(zone).length > 0;
+const showsUnusual = (zone) => ["check", "caution", "unknown"].includes(zone.level) && unusualList(zone).length > 0;
 
 function detailText(zone) {
   if (zone.sensor_lost) return "센서 끊김";
   if (zone.alarms.length) return "경보: " + zone.alarms.join(", ");
-  if (showsUnusual(zone)) return `${unusualList(zone).join(", ")} · AI: ${LABELS[zone.label]}`;
+  if (showsUnusual(zone)) return `${unusualList(zone).join(", ")} · AI: ${LABELS[zone.label] ?? "값 없음"}`;
   return zone.label ? LABELS[zone.label] : "위험도 값 없음";
 }
 
