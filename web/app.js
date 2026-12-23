@@ -1,9 +1,9 @@
 // 0.5초마다 서버의 /state를 읽어 평면도, 표, 기록을 다시 그린다.
 
 // 평면도(구역 이름, 위치, 통로)는 서버가 floor_plan.py에서 읽어 보내 준다.
-const CELL = { width: 210, height: 200 };  // 평면도 한 칸의 크기
-const MARGIN = { x: 75, y: 80 };
-const BOX = { width: 144, height: 144 };  // 구역 상자
+const CELL = { width: 210, height: 232 };  // 평면도 한 칸의 크기
+const MARGIN = { x: 75, y: 96 };
+const BOX = { width: 144, height: 176 };  // 구역 상자. 아래쪽 두 줄은 사람을 그릴 자리다
 const EXIT_BOX = { width: 84, height: 54 };
 let plan = null;
 const LEVELS = {  // 색만으로 구분하지 않도록 기호와 글자를 함께 쓴다.
@@ -16,6 +16,8 @@ const LABELS = {
 const SENSORS = { temp: "온도", hum: "습도", smoke_raw: "연기", gas_raw: "가스" };
 const DIRECTIONS = { high: "높음", low: "낮음", fault: "고장 의심" };
 const PROGRAMS = { inference: "AI 추론", safety: "안전망", guide: "경로 안내" };
+
+const PEOPLE = { before: "아직 출발 전", moving: "대피 중", stay: "제자리에서 기다림", down: "쓰러짐", out: "밖으로 나감" };
 
 const byId = (id) => document.getElementById(id);
 const isExit = (place) => plan.exits.includes(place);
@@ -57,7 +59,8 @@ const showsUnusual = (zone) => ["check", "caution", "unknown"].includes(zone.lev
 function detailText(zone) {
   if (zone.sensor_lost) return "센서 끊김";
   if (zone.alarms.length) return "경보: " + zone.alarms.join(", ");
-  if (zone.blocked) return "사람이 확인할 때까지 통과 금지";
+  // 대피 방송이 없으면 위험도만 잠깐 높았던 것이라 저절로 풀린다.
+  if (zone.blocked) return zone.evacuate ? "사람이 확인할 때까지 통과 금지" : "위험도가 높았음. 잠시 통과 금지";
   if (showsUnusual(zone)) return `${unusualList(zone).join(", ")} · AI: ${LABELS[zone.label] ?? "값 없음"}`;
   return zone.label ? LABELS[zone.label] : "위험도 값 없음";
 }
@@ -121,6 +124,61 @@ function drawMap(state) {
     ...Object.entries(state.zones).map(([name, zone]) => drawZone(name, zone)));
 }
 
+// 사람 하나를 그릴 자리. 걷는 중이면 두 상자 사이, 아니면 상자 아래쪽에 두 줄로 세운다.
+function personSpot(person, id, slot, count) {
+  const [x, y] = position(person.place);
+  const to = person.state === "out" ? exitNextTo(person.place) : person.going;
+  if (to) {
+    const [x2, y2] = position(to);
+    const dx = Math.sign(x2 - x), dy = Math.sign(y2 - y);
+    const begin = (dx ? BOX.width : BOX.height) / 2 + 6;
+    const box = isExit(to) ? EXIT_BOX : BOX;
+    const end = Math.abs(dx ? x2 - x : y2 - y) - (dx ? box.width : box.height) / 2 - 6;
+    const along = begin + (end - begin) * (person.state === "out" ? 1 : person.ratio);
+    const side = [-10, 10, -17, 17][id % 4];  // 화살표를 가리지 않게 옆으로 비켜 선다
+    return [x + dx * along + dy * side, y + dy * along + dx * side];
+  }
+  const columns = Math.max(Math.ceil(count / 2), 1);
+  const gap = Math.min(13, (BOX.width - 24) / columns);
+  return [x + (slot % columns - (columns - 1) / 2) * gap, y + BOX.height / 2 - 28 + Math.floor(slot / columns) * 14];
+}
+
+const exitNextTo = (zone) =>
+  plan.edges.filter((edge) => edge.includes(zone)).flat().find(isExit);
+
+function drawPeople(state) {
+  const people = state.people?.people ?? [];
+  const layer = byId("people");
+  if (layer.children.length !== people.length) {  // 요소를 그대로 두고 옮겨야 부드럽게 움직인다
+    layer.replaceChildren(...people.map(() => {
+      const group = svg("g", {});
+      group.append(svg("circle", { r: 5 }), svg("rect", { x: -5, y: -5, width: 10, height: 10 }),
+                   svg("path", { d: "M-5 -5 L5 5 M5 -5 L-5 5" }));
+      return group;
+    }));
+  }
+  const counts = {}, slots = {};
+  const standing = (person) => person.state !== "out" && !person.going;
+  for (const person of people) if (standing(person)) counts[person.place] = (counts[person.place] ?? 0) + 1;
+  people.forEach((person, id) => {
+    const slot = standing(person) ? slots[person.place] = (slots[person.place] ?? -1) + 1 : 0;
+    const [x, y] = personSpot(person, id, slot, counts[person.place]);
+    layer.children[id].setAttribute("class", `person ${person.state}`);
+    layer.children[id].style.transform = `translate(${x}px, ${y}px)`;
+  });
+
+  byId("clock").hidden = byId("crowd").hidden = !state.people;
+  if (!state.people) return;
+  const { t, speed, done, entered } = state.people;
+  byId("clock").textContent = `상황 속 시간 ${Math.floor(t / 60)}분 ${t % 60}초 · ${speed === 1 ? "실제 속도" : `${speed}배속 재생`}${done ? " · 재생 끝" : ""}`;
+  byId("crowd").replaceChildren(...Object.entries(PEOPLE).map(([kind, text]) => {
+    const item = html("li"), number = people.filter((person) => person.state === kind).length;
+    item.append(html("span", { before: "○", moving: "●", stay: "■", down: "✕", out: "→" }[kind], "mark"),
+                `${text} `, html("b", `${number}명`));
+    return item;
+  }), html("li", `모두 ${people.length}명 · 불이나 짙은 연기 속으로 들어간 사람 ${entered}명`));
+}
+
 function drawTable(state) {
   byId("rows").replaceChildren(...Object.entries(state.zones).map(([name, zone]) => {
     const row = html("tr"), status = html("td");
@@ -165,15 +223,16 @@ async function refresh() {
   try {
     const response = await fetch("/state", { signal: AbortSignal.timeout(2000) });
     const state = await response.json();
-    plan = { names: state.names, exits: state.exits, positions: state.positions };
+    plan = { names: state.names, exits: state.exits, positions: state.positions, edges: state.edges };
     drawMap(state);
+    drawPeople(state);
     drawTable(state);
     writeChanges(state);
     const stopped = Object.keys(PROGRAMS).filter((name) => state.programs[name] !== "online").map((name) => PROGRAMS[name]);
     byId("programs").textContent = Object.keys(PROGRAMS)
       .map((name) => `${PROGRAMS[name]}: ${state.programs[name] === "online" ? "켜짐" : "꺼짐"}`).join("  ·  ");
     const trapped = Object.keys(state.zones).filter((name) => isTrapped(state.zones[name])).map(fullName);
-    byId("reset").hidden = !Object.values(state.zones).some((zone) => zone.blocked);
+    byId("reset").hidden = !state.evacuate || !Object.values(state.zones).some((zone) => zone.blocked);
     showWarning([
       state.evacuate ? "▲ 전체 대피: 화재나 가스 누출 경보가 울렸습니다" : "",
       trapped.length ? `▲ 나갈 길이 없는 구역: ${trapped.join(", ")}` : "",

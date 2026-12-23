@@ -36,6 +36,7 @@ class Board:
         self.unusual = {}  # 구역 -> (평소와 다른 센서, 도착한 때)
         self.routes = {}  # 구역 -> (메시지, 도착한 때)
         self.states = {}  # 노드나 프로그램 -> "online" 또는 "offline"
+        self.people = ({}, None)  # 데모에서 움직이는 사람들 (메시지, 도착한 때)
 
     def on_message(self, topic, message, now, retained=False):
         """메시지를 기억한다. retained는 접속할 때 브로커가 보내 준 옛 메시지라는 뜻이다."""
@@ -52,6 +53,8 @@ class Board:
             self.routes[name] = (message, now)
         elif kind == "status":
             self.states[name] = message["state"]
+        elif topic == "demo/people":
+            self.people = (message, now)
 
     def zone_view(self, zone, now):
         """구역 하나를 화면에 어떻게 보여 줄지 정한다."""
@@ -90,7 +93,7 @@ class Board:
         return {"level": level, "alarms": alarms, "unusual": unusual, "sensor_lost": lost,
                 "risk": risk["risk"] if fresh else None,
                 "label": risk["label"] if fresh else None,
-                "route_known": route_fresh, "blocked": blocked,
+                "route_known": route_fresh, "blocked": blocked, "evacuate": route_fresh and route.get("evacuate", False),
                 "advice": route.get("advice", "go") if route_fresh else None,
                 "route": route["route"] if route_fresh else None}
 
@@ -98,10 +101,15 @@ class Board:
         """건물 전체에 대피하라고 알려야 하는지."""
         return any(message.get("evacuate") and now - seen <= STALE_S for message, seen in self.routes.values())
 
+    def people_view(self, now):
+        """데모의 사람들. 재생이 끝난 뒤에는 마지막 모습을 남겨 두고, 도중에 끊기면 지운다."""
+        message, seen = self.people
+        return message if seen is not None and (message["done"] or now - seen <= STALE_S) else None
+
     def view(self, now):
         return {"zones": {zone: self.zone_view(zone, now) for zone in ZONES},
                 "programs": {name: self.states.get(name, "offline") for name in PROGRAMS},
-                "evacuate": self.evacuating(now),
+                "evacuate": self.evacuating(now), "people": self.people_view(now),
                 "edges": [list(edge) for edge in EDGES],
                 "names": {**EXITS, **ZONE_NAMES}, "exits": list(EXITS), "positions": POSITIONS}
 
@@ -163,7 +171,7 @@ def main():
         server = ThreadingHTTPServer(("127.0.0.1", args.web_port), make_handler(board, on_reset))
     except OSError as error:
         raise SystemExit(f"{args.web_port}번 포트를 쓸 수 없습니다. --web-port로 바꿔 보세요. ({error})")
-    client = connect(args.host, args.port, topic=["risk/+", "alarm/+", "status/+", "route/+"],
+    client = connect(args.host, args.port, topic=["risk/+", "alarm/+", "status/+", "route/+", "demo/people"],
                      on_message=on_message, name=NAME)
     print(f"대시보드: http://127.0.0.1:{args.web_port}  멈추려면 Ctrl + C", flush=True)
     try:

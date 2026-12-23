@@ -1,9 +1,9 @@
 :root {
   --page: #f4f4f2; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --line: #d9d9d6;
-  --safe: #0aac23; --caution: #fbb315; --danger: #dc3c3d; --unknown: #8a8a8a; --check: #257de0; --route: #191919;
+  --safe: #0aac23; --caution: #fbb315; --danger: #dc3c3d; --unknown: #8a8a8a; --check: #257de0; --route: #191919; --person: #7a3fc4;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --page: #101010; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --line: #3a3a3a; --route: #efefef; }
+  :root { --page: #101010; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c; --line: #3a3a3a; --route: #efefef; --person: #c9a2ff; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 20px 24px; background: var(--page); color: var(--ink);
@@ -37,6 +37,19 @@ svg { width: 100%; height: auto; display: block; }
 .zone .small { font-size: 16px; fill: var(--ink-2); }
 .exit rect { fill: var(--surface); stroke: var(--ink); stroke-width: 2; }
 .exit text { font-weight: 700; }
+
+.person { fill: var(--person); stroke: var(--person); stroke-width: 2; transition: transform 0.5s linear, opacity 1s 0.5s; }
+.person rect, .person path { display: none; }
+.person.before circle { fill: var(--surface); }
+.person.stay circle, .person.down circle { display: none; }
+.person.stay rect, .person.down path { display: inline; }
+.person.down path { stroke-width: 3; }
+.person.out { opacity: 0; }
+#clock { margin: 0 0 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#crowd { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; margin: 8px 0 12px; padding: 0; font-size: 14px; }
+#crowd b { font-variant-numeric: tabular-nums; }
+.mark { color: var(--person); font-weight: 700; margin-right: 5px; }
+@media (prefers-reduced-motion: reduce) { .person { transition: none; } }
 
 #legend { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; margin: 8px 0 20px; padding: 0; color: var(--ink-2); font-size: 14px; }
 .dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; }
