@@ -63,7 +63,7 @@ jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열
 python src/demo.py --situation fire --zone A
 ```
 
-`--situation alcohol`로 바꾸면 오경보 상황에서 안내가 바뀌지 않는 것을 볼 수 있습니다. `--situation sensor_fault`로 바꾸면 AI가 놓치는 가스 센서 고장을 "확인 필요"로 표시하는 것을 볼 수 있습니다. `--zone D`로 바꾸면 막다른 방인 H의 나갈 길이 없어집니다. 모델이 없다면 먼저 `python src/train_varied.py`를 실행합니다.
+`--situation fire_spread --zone D`로 바꾸면 불이 옆 구역으로 번지면서 대피 경로가 여러 번 바뀝니다. `--situation alcohol`로 바꾸면 오경보 상황에서 안내가 바뀌지 않는 것을 볼 수 있습니다. `--situation sensor_fault`로 바꾸면 AI가 놓치는 가스 센서 고장을 "확인 필요"로 표시하는 것을 볼 수 있습니다. `--zone D`로 바꾸면 막다른 방인 H의 나갈 길이 없어집니다. 모델이 없다면 먼저 `python src/train_varied.py`를 실행합니다.
 
 ### 평면도
 
