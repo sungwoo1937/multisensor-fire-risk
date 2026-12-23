@@ -49,6 +49,8 @@ python src/train.py       # 랜덤 포레스트를 학습하고 models/에 저�
 python src/train_varied.py   # 조건을 다양하게 섞은 데이터로 다시 학습
 python src/train_building.py    # 건물 시뮬레이터로 최종 모델 학습 (1분쯤 걸림). 데모와 실시간 추론이 쓴다
 python src/evaluate_building.py # 감지, 오경보, 대피 결과를 새 회차로 시험 (몇 분 걸림)
+python src/cnn.py         # (비교 실험) numpy로 구현한 1D-CNN 학습 (1분 반쯤)
+python src/compare_cnn.py # (비교 실험) 1D-CNN과 랜덤 포레스트 비교 (7분쯤)
 python src/route.py       # 상황별 대피 경로 (브로커 없이 실행)
 python src/evaluate_gas.py # 가스 누출 규칙의 성적
 python src/alarm.py       # 경보를 몇 초 이어질 때 울릴지 비교
@@ -157,6 +159,8 @@ docker stop fire-mqtt
 
 - AI는 대피를 앞당기고, 바뀌는 안내는 사람이 불 속으로 가는 것을 줄였습니다.
 - 대신 AI를 켜면 요리 연기에 더 자주 울립니다(8회차 중 규칙만 2회차, AI와 함께 4회차).
+- 가스 난로를 오래 켜면 가스 규칙이 잘못 울릴 수 있습니다(새 회차 12회차 중 4회차).
+- 신경망의 하나인 1D-CNN도 시험했지만, 알코올을 가스 누출로 착각해 더 자주 잘못 울려서 쓰지 않습니다.
 - 첫 경보는 일반 화재 24회차로 잰 값입니다. 대부분의 물리 값은 가정이므로 실제 성능이 아닙니다.
 
 다른 조건의 결과는 [docs/experiments.md](docs/experiments.md)에 있습니다.
