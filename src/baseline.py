@@ -43,6 +43,8 @@ RANGE_HOLD_S = 15
 
 RESTART_S = 30  # 시각이 이보다 많이 뒤로 가면 센서가 다시 시작된 것으로 본다
 MIN_CALIBRATION_ROWS = 10  # 기준선을 재는 데 필요한 최소 값의 수
+# 저장해 둔 기준선이 있을 때, 새로 잰 연기와 가스가 이보다 많이 다르면 이미 연기나 가스가 찬 것으로 보고 저장한 값을 쓴다.
+KEEP_SAVED = 250
 
 
 def rise_from_baseline(data, sensors):
@@ -79,11 +81,14 @@ class LiveRule:
 
     COLUMNS = ["temp", "hum", "smoke_raw", "gas_raw", "flame"]
 
-    def __init__(self):
+    def __init__(self, saved=None):
+        """saved는 전에 재 둔 기준선이다. 있으면 60초를 기다리지 않고 바로 판단한다."""
+        self.saved = None if saved is None else np.array(saved, dtype=float)
         self.reset()
 
     def reset(self):
         """기준선부터 다시 잰다."""
+        self.calibrated = False  # 켜진 뒤에 기준선을 새로 쟀는지
         self.first_ts = None
         self.t = -1  # 첫 메시지 뒤로 지난 시간
         self.calibration = []  # 기준선을 재는 동안 모은 값
@@ -101,7 +106,9 @@ class LiveRule:
             self.first_ts = message["ts"]
         t = round(message["ts"] - self.first_ts, 3)
 
-        if t < self.t - RESTART_S:  # 센서가 다시 시작됐다
+        if t < self.t - RESTART_S:  # 센서가 다시 시작됐다. 불이 난 도중일 수 있으므로 재 둔 기준선은 기억한다
+            if self.calibrated:
+                self.saved = self.baseline
             self.reset()
             return self.update(message)
         if t <= self.t:  # 늦게 도착했거나 중복된 메시지는 버린다
@@ -111,16 +118,32 @@ class LiveRule:
 
         if t < CALIBRATION_S:
             self.calibration.append(values)
-            return None
-        if self.baseline is None:
-            if len(self.calibration) < MIN_CALIBRATION_ROWS:  # 값이 너무 적으면 기준선을 믿을 수 없다
+            if self.saved is None:
+                return None
+            self.baseline = self.saved.copy()
+        elif not self.calibrated:
+            if len(self.calibration) >= MIN_CALIBRATION_ROWS:
+                self.baseline = self.choose_baseline(np.mean(self.calibration, axis=0))
+            elif self.saved is None:  # 값이 너무 적으면 기준선을 믿을 수 없다
                 self.reset()
                 return self.update(message)
-            self.baseline = np.mean(self.calibration, axis=0)
+            else:
+                self.baseline = self.saved.copy()
+            self.calibrated = True
 
         rise = dict(zip(self.COLUMNS, values - self.baseline))
-        self.adapt(values, message)
+        if self.calibrated:
+            self.adapt(values, message)
         return {"fire": self.judge_fire(t, rise), "gas": self.judge_gas(t, rise["gas_raw"], rise["smoke_raw"])}
+
+    def choose_baseline(self, measured):
+        """새로 잰 기준선을 쓰되, 연기나 가스가 저장한 값과 크게 다르면 그 센서는 저장한 값을 쓴다."""
+        if self.saved is not None:
+            for name in ("smoke_raw", "gas_raw"):
+                i = self.COLUMNS.index(name)
+                if abs(measured[i] - self.saved[i]) > KEEP_SAVED:
+                    measured[i] = self.saved[i]
+        return measured
 
     def adapt(self, values, message):
         """평소 범위 안에 있는 센서만 기준선을 지금 값 쪽으로 아주 조금 옮긴다."""
@@ -193,4 +216,6 @@ class RangeWatch:
             at_rail = value <= RAILS[0] or value >= RAILS[1]
             if t - self.changed[name][0] >= STUCK_S or (at_rail and t - self.changed[name][0] >= RANGE_HOLD_S):
                 faults[name] = "fault"
+        if message.get("dht_lost_s", 0) >= STUCK_S:  # 온습도 센서를 계속 읽지 못한다
+            faults["temp"] = "fault"
         return faults

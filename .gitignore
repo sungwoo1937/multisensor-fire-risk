@@ -25,3 +25,7 @@ data/raw/
 # Claude Code 작업 폴더와 개인 설정
 .claude/worktrees/
 .claude/settings.local.json
+
+# 센서마다 재 둔 기준선: 설치한 곳마다 다름
+models/baselines.json
+models/baselines.tmp

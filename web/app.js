@@ -143,6 +143,13 @@ function personSpot(person, id, slot, count) {
   return [x + (slot % columns - (columns - 1) / 2) * gap, y + BOX.height / 2 - 28 + Math.floor(slot / columns) * 14];
 }
 
+// 예: "구조 필요 1명 (H 실험실 1명)"
+function rescueText(state) {
+  const places = Object.entries(state.people?.rescue ?? {});
+  const total = places.reduce((sum, [, number]) => sum + number, 0);
+  return total ? `▲ 구조 필요 ${total}명 (${places.map(([zone, number]) => `${fullName(zone)} ${number}명`).join(", ")})` : "";
+}
+
 const exitNextTo = (zone) =>
   plan.edges.filter((edge) => edge.includes(zone)).flat().find(isExit);
 
@@ -176,7 +183,8 @@ function drawPeople(state) {
     item.append(html("span", { before: "○", moving: "●", stay: "■", down: "✕", out: "→" }[kind], "mark"),
                 `${text} `, html("b", `${number}명`));
     return item;
-  }), html("li", `모두 ${people.length}명 · 불이나 짙은 연기 속으로 들어간 사람 ${entered}명`));
+  }), html("li", rescueText(state) || "구조가 필요한 사람 없음", rescueText(state) ? "rescue" : ""),
+  html("li", `모두 ${people.length}명 · 불이나 짙은 연기 속으로 들어간 사람 ${entered}명`));
 }
 
 function drawTable(state) {
@@ -236,6 +244,7 @@ async function refresh() {
     showWarning([
       state.evacuate ? "▲ 전체 대피: 화재나 가스 누출 경보가 울렸습니다" : "",
       trapped.length ? `▲ 나갈 길이 없는 구역: ${trapped.join(", ")}` : "",
+      rescueText(state),
       stopped.length ? `▲ 멈춘 프로그램: ${stopped.join(", ")}` : "",
     ].filter(Boolean).join("   "));
   } catch (error) {

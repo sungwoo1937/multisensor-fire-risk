@@ -16,6 +16,8 @@ from baseline import CALIBRATION_S, LiveRule
 from broker import close, connect
 from evaluate import DANGER
 from features import FEATURES, MIN_ROWS, SENSORS, WINDOW_S, window_features
+from reader import SensorReader
+from safety import BASELINES_PATH, load_baselines
 from train_building import BUILDING_MODEL_PATH
 
 COLUMNS = SENSORS + ["flame"]
@@ -37,9 +39,9 @@ def ask_trees(model, features):
 class NodeMonitor:
     """노드 하나의 최근 값을 기억하면서, 새 값이 올 때마다 상황을 판단한다."""
 
-    def __init__(self, model):
+    def __init__(self, model, baseline=None):
         self.model = model
-        self.rule = LiveRule()
+        self.rule = LiveRule(baseline)
         self.reset()
 
     def reset(self):
@@ -123,20 +125,24 @@ def main():
     parser = argparse.ArgumentParser(description="센서값을 받아 구역별 위험도를 보낸다.")
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=1883)
+    parser.add_argument("--baselines", default=str(BASELINES_PATH), help="safety.py가 기준선을 저장한 파일. 빈 값이면 쓰지 않는다")
     args = parser.parse_args()
 
     if not BUILDING_MODEL_PATH.exists():
         raise SystemExit("모델이 없습니다. 먼저 python src/train_building.py를 실행하세요.")
     model = joblib.load(BUILDING_MODEL_PATH)
 
+    baselines = load_baselines(args.baselines) if args.baselines else {}
+    reader = SensorReader()
     monitors = {}  # 노드 이름 -> NodeMonitor
     shown = {}  # 구역 -> 마지막으로 화면에 보여 준 상태
     ai_errors = {}  # 노드 -> 마지막 AI 오류
 
     def on_message(client, userdata, mqtt_message):
         try:
-            message = json.loads(mqtt_message.payload)
-            monitor = monitors.setdefault(message["node"], NodeMonitor(model))
+            message = reader.read(mqtt_message.topic, mqtt_message.payload)
+            node = message["node"]
+            monitor = monitors.setdefault(node, NodeMonitor(model, baselines.get(node)))
             result = monitor.update(message)
         except (ValueError, KeyError, TypeError) as error:
             print(f"형식이 잘못된 메시지를 건너뜁니다: {mqtt_message.topic} ({error!r})", flush=True)
