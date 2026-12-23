@@ -7,7 +7,7 @@ import argparse
 import json
 import time
 
-from broker import connect
+from broker import close, connect
 from simulator import BASELINE, RISE, SENSORS, make_run
 
 FIELDS = ["node", "zone", "ts"] + SENSORS + ["flame"]
@@ -50,12 +50,17 @@ def main():
     parser.add_argument("--zone", choices=[node[0] for node in BASELINE], default="A", help="사건이 일어나는 구역")
     parser.add_argument("--speed", type=float, default=1, help="몇 배 빠르게 보낼지")
     parser.add_argument("--seed", type=int, default=20000, help="무작위 값의 시작 번호")
+    parser.add_argument("--cut-at", type=float, help="이 시각(초)부터 사건 구역의 센서가 끊긴 것처럼 보내지 않는다")
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=1883)
     args = parser.parse_args()
 
     run = make_run("live", args.situation, zone=args.zone, seed=args.seed)
     run["event_zone"] = run["zone"] == args.zone
+
+    if args.cut_at is not None:
+        t = run["ts"] - run["ts"].min()
+        run = run[~(run["event_zone"] & (t >= args.cut_at))]
 
     client = connect(args.host, args.port)
     print(f"구역 {args.zone}에서 {args.situation} 상황을 {args.speed:g}배 속도로 보냅니다. 멈추려면 Ctrl + C")
@@ -65,8 +70,7 @@ def main():
     except KeyboardInterrupt:
         print("\n보내기를 멈췄습니다.")
     finally:
-        client.disconnect()
-        client.loop_stop()
+        close(client)
 
 
 if __name__ == "__main__":

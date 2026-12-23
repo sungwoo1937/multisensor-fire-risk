@@ -74,6 +74,19 @@ def test_restarted_sensor_measures_baseline_again(model, fire_run):
     monitor = NodeMonitor(model)
     for row in rows:
         monitor.update(row)
-    assert monitor.baseline is not None
+    assert monitor.rule.baseline is not None
     assert monitor.update(rows[0]) is None
-    assert monitor.baseline is None
+    assert monitor.rule.baseline is None
+
+
+def test_rule_alarm_continues_when_ai_fails(fire_run):
+    class BrokenModel:
+        def predict_proba(self, windows):
+            raise RuntimeError("모델 고장")
+
+    results = feed(BrokenModel(), fire_run[fire_run["node"] == "A1"].to_dict("records"))
+    rule = fire_alarm(fire_run, THRESHOLDS, min_sensors=2)
+    alarm_ts = fire_run.loc[rule & (fire_run["node"] == "A1"), "ts"].tolist()
+    # 규칙이 울리는 때에만 메시지가 나가고, 위험도는 90 이상이다. 그 밖에는 "안전"이라고 하지 않는다.
+    assert list(results) == alarm_ts and alarm_ts
+    assert all(r["label"] == "unknown" and r["risk"] >= ALARM_RISK for r in results.values())
