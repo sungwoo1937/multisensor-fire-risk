@@ -4,6 +4,8 @@
 AI와 비교할 기준이자, AI가 멈췄을 때 경보를 대신할 안전망이다.
 """
 
+from collections import deque
+
 import numpy as np
 import pandas as pd
 
@@ -13,6 +15,12 @@ CALIBRATION_S = 60  # 회차가 시작된 뒤 이 시간 동안의 평균을 기
 # 화재 회차의 가장 작은 상승폭(온도 10.5, 연기 1096, 가스 569)의 절반쯤으로 정했다.
 # 불꽃은 0에서 1이 되면 기준을 넘은 것이다.
 THRESHOLDS = {"temp": 5, "smoke_raw": 500, "gas_raw": 300, "flame": 1}
+
+# 가스 누출 규칙: 가스가 기준 이상이면서 30초 전의 80%보다 줄지 않은 상태가 45초 이어지면 경보.
+# 알코올은 금방 날아가서 30초 만에 약 61%로 줄어들기 때문에 45초를 채우지 못한다.
+GAS_LOOKBACK_S = 30
+GAS_KEEP = 0.8
+GAS_HOLD_S = 45
 
 RESTART_S = 30  # 시각이 이보다 많이 뒤로 가면 센서가 다시 시작된 것으로 본다
 MIN_CALIBRATION_ROWS = 10  # 기준선을 재는 데 필요한 최소 값의 수
@@ -45,7 +53,10 @@ def fire_alarm(data, thresholds=THRESHOLDS, min_sensors=1):
 
 
 class LiveRule:
-    """노드 하나의 값을 하나씩 받아, 기준선을 재고 규칙 경보("두 개 이상")를 판단한다."""
+    """노드 하나의 값을 하나씩 받아, 기준선을 재고 규칙 경보를 판단한다.
+
+    fire: 센서 두 개 이상이 기준을 넘음. gas: 가스가 많은 채로 줄지 않고 이어짐.
+    """
 
     COLUMNS = ["temp", "hum", "smoke_raw", "gas_raw", "flame"]
 
@@ -58,9 +69,11 @@ class LiveRule:
         self.t = -1  # 첫 메시지 뒤로 지난 시간
         self.calibration = []  # 기준선을 재는 동안 모은 값
         self.baseline = None
+        self.gas_history = deque()  # 최근 30초의 (시각, 가스 값)
+        self.last_gas_off = None  # 가스 조건을 마지막으로 만족하지 않은 시각
 
     def update(self, message):
-        """경보가 울리는지(True/False) 돌려준다. 기준선을 재는 중이거나 버린 메시지면 None이다."""
+        """{"fire": True/False, "gas": True/False}를 돌려준다. 기준선을 재는 중이거나 버린 메시지면 None이다."""
         values = np.array([message[name] for name in self.COLUMNS], dtype=float)
         if not np.isfinite(values).all():
             raise ValueError("센서값이 숫자가 아님")
@@ -74,6 +87,7 @@ class LiveRule:
         if t <= self.t:  # 늦게 도착했거나 중복된 메시지는 버린다
             return None
         self.t = t
+        self.gas_history.append((t, message["gas_raw"]))
 
         if t < CALIBRATION_S:
             self.calibration.append(values)
@@ -85,4 +99,17 @@ class LiveRule:
             self.baseline = np.mean(self.calibration, axis=0)
 
         rise = dict(zip(self.COLUMNS, values - self.baseline))
-        return bool(sum(rise[name] >= limit for name, limit in THRESHOLDS.items()) >= 2)
+        fire = sum(rise[name] >= limit for name, limit in THRESHOLDS.items()) >= 2
+        return {"fire": bool(fire), "gas": self.judge_gas(t, rise["gas_raw"])}
+
+    def judge_gas(self, t, gas_rise):
+        """가스가 많은 채로 줄지 않는 상태가 GAS_HOLD_S초 이어졌는지 판단한다."""
+        # 맨 앞에 30초 전(값이 빠졌다면 그 직전)의 값이 오도록 오래된 값을 버린다.
+        while len(self.gas_history) > 1 and self.gas_history[1][0] <= t - GAS_LOOKBACK_S:
+            self.gas_history.popleft()
+        past_rise = self.gas_history[0][1] - self.baseline[self.COLUMNS.index("gas_raw")]
+
+        staying = gas_rise >= THRESHOLDS["gas_raw"] and gas_rise >= GAS_KEEP * past_rise
+        if not staying or self.last_gas_off is None:
+            self.last_gas_off = t
+        return bool(t - self.last_gas_off >= GAS_HOLD_S)
