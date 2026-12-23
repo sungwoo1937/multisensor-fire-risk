@@ -3,7 +3,9 @@
 import numpy as np
 import pytest
 
-from simulator import ADC_MAX, BASELINE, RISE, SENSORS, STUDY_NODES, make_run
+from floor_plan import EDGES, EXITS
+from simulator import (ADC_MAX, BASELINE, RISE, SENSORS, SPREAD_BURN_S, SPREAD_RANDOM, SPREAD_S_PER_M,
+                       STUDY_NODES, make_run, make_spread_run, spread_delays)
 
 ZONES = ["A", "B", "C", "D"]
 FALSE_ALARMS = ["cooking_smoke", "steam", "alcohol", "heat"]
@@ -184,3 +186,31 @@ def test_live_run_has_every_node():
 def test_event_zone_must_have_a_node():
     with pytest.raises(ValueError):
         make_run("test", "fire", zone="G")
+
+
+# --- 번지는 화재 ---
+
+def test_fire_reaches_every_zone_through_corridors():
+    delays = spread_delays("D", np.random.default_rng(1))
+    assert delays["D"] == 0
+    assert set(delays) == {node[0] for node in BASELINE}
+    slowest = SPREAD_S_PER_M * SPREAD_RANDOM[1]
+    for (a, b), distance in EDGES.items():
+        if a not in EXITS and b not in EXITS:  # 이웃한 구역보다 통로 하나를 지나는 시간 넘게 늦을 수 없다
+            assert abs(delays[a] - delays[b]) <= distance * slowest
+
+
+def test_spread_fire_starts_one_by_one_and_stops_together():
+    run = make_spread_run("test", zone="D", seed=1, missing_rate=0)
+    t = run["ts"] - run["ts"].min()
+    burning = t[run["label"] == "fire"].groupby(run["zone"])
+    start, end = burning.min().sort_values(), burning.max()
+
+    assert start.index[0] == "D" and start.iloc[0] == 120
+    assert start.is_unique and len(start) > 3
+    assert set(end) == {120 + SPREAD_BURN_S - 1}  # 모든 구역에서 동시에 꺼지기 시작한다
+
+    calm = run[~run["zone"].isin(start.index)]  # 불이 닿지 않은 구역은 평소 값이다
+    assert len(calm) > 0
+    assert (calm.groupby("zone")["smoke_raw"].max() - calm.groupby("zone")["smoke_raw"].min()).max() < 100
+    assert run.equals(make_spread_run("test", zone="D", seed=1, missing_rate=0))

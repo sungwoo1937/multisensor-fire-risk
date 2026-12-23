@@ -8,7 +8,7 @@ import json
 import time
 
 from broker import close, connect
-from simulator import BASELINE, RISE, SENSORS, UNSEEN_RISE, make_run
+from simulator import BASELINE, LIVE_SITUATIONS, SENSORS, make_run, make_spread_run
 
 FIELDS = ["node", "zone", "ts"] + SENSORS + ["flame"]
 
@@ -28,7 +28,7 @@ def publish_run(client, run, speed=1):
     first_ts = run["ts"].min()
     now_ts = round(time.time(), 1)  # 메시지에는 지금 시각부터 1초씩 늘어나는 시각을 넣는다
     started = time.monotonic()
-    situation = None
+    situations = {}  # 구역 -> 지금 상황
 
     for row in run.to_dict("records"):
         t = row["ts"] - first_ts
@@ -38,16 +38,16 @@ def publish_run(client, run, speed=1):
 
         client.publish(*make_message(row, now_ts + t))
 
-        # 사건 구역의 상황이 바뀔 때마다 알려 준다.
-        if row["event_zone"] and row["label"] != situation:
-            situation = row["label"]
-            print(f"{t:4.0f}초  구역 {row['zone']}: {situation}", flush=True)
+        # 구역의 상황이 바뀔 때마다 알려 준다.
+        if row["label"] != situations.get(row["zone"], "normal"):
+            situations[row["zone"]] = row["label"]
+            print(f"{t:4.0f}초  구역 {row['zone']}: {row['label']}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description="가상 센서값을 MQTT로 보낸다.")
-    parser.add_argument("--situation", choices=[*RISE, *UNSEEN_RISE], default="fire", help="상황")
-    parser.add_argument("--zone", choices=[node[0] for node in BASELINE], default="A", help="사건이 일어나는 구역")
+    parser.add_argument("--situation", choices=LIVE_SITUATIONS, default="fire", help="상황")
+    parser.add_argument("--zone", choices=[node[0] for node in BASELINE], default="A", help="사건이 일어나는(번지는 화재는 시작되는) 구역")
     parser.add_argument("--speed", type=float, default=1, help="몇 배 빠르게 보낼지")
     parser.add_argument("--seed", type=int, default=20000, help="무작위 값의 시작 번호")
     parser.add_argument("--cut-at", type=float, help="이 시각(초)부터 사건 구역의 센서가 끊긴 것처럼 보내지 않는다")
@@ -55,12 +55,14 @@ def main():
     parser.add_argument("--port", type=int, default=1883)
     args = parser.parse_args()
 
-    run = make_run("live", args.situation, zone=args.zone, seed=args.seed, nodes=list(BASELINE))
-    run["event_zone"] = run["zone"] == args.zone
+    if args.situation == "fire_spread":
+        run = make_spread_run("live", zone=args.zone, seed=args.seed)
+    else:
+        run = make_run("live", args.situation, zone=args.zone, seed=args.seed, nodes=list(BASELINE))
 
     if args.cut_at is not None:
         t = run["ts"] - run["ts"].min()
-        run = run[~(run["event_zone"] & (t >= args.cut_at))]
+        run = run[~((run["zone"] == args.zone) & (t >= args.cut_at))]
 
     client = connect(args.host, args.port)
     print(f"구역 {args.zone}에서 {args.situation} 상황을 {args.speed:g}배 속도로 보냅니다. 멈추려면 Ctrl + C")

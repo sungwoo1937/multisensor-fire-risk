@@ -68,3 +68,13 @@ def test_lost_sensor_is_not_treated_as_safe():
     route_from_f(11)
     # 원래 길이 조금 더 가깝지만 20%보다 작은 차이라서 안내를 다시 바꾸지 않는다.
     assert route_from_f(20) == ["F", "G", "J", "exit3"]
+
+
+def test_route_changes_again_when_fire_spreads():
+    guide = Guide()
+    seen = []
+    for now, burning in enumerate(["", "D", "DG", "DGB"]):  # 불이 붙은 구역이 하나씩 늘어난다
+        for zone in burning:
+            guide.on_message(f"alarm/{zone}", {"alarm": True}, now)
+        seen.append(guide.update(now)[0]["C"])
+    assert seen == [["C", "D", "exit2"], ["C", "G", "J", "exit3"], ["C", "B", "A", "exit1"], None]
