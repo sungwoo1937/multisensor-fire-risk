@@ -62,7 +62,19 @@ jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열
 python src/demo.py --situation fire --zone A
 ```
 
-`--situation alcohol`로 바꾸면 오경보 상황에서 안내가 바뀌지 않는 것을 볼 수 있습니다. 모델이 없다면 먼저 `python src/train_varied.py`를 실행합니다.
+`--situation alcohol`로 바꾸면 오경보 상황에서 안내가 바뀌지 않는 것을 볼 수 있습니다. `--zone D`로 바꾸면 막다른 방인 H의 나갈 길이 없어집니다. 모델이 없다면 먼저 `python src/train_varied.py`를 실행합니다.
+
+### 평면도
+
+구역 10개, 출구 3개입니다. 구역 이름, 통로와 거리, 화면의 위치는 모두 [src/floor_plan.py](src/floor_plan.py)에 있습니다. 모양과 거리는 임의로 정한 것입니다.
+
+```
+exit1 ─ A 로비 ──── B 북서 복도 ─ C 북동 복도 ─ D 동쪽 홀 ─ exit2
+          │             │             │             │
+        E 사무실 ── F 남서 복도 ─ G 남동 복도    H 실험실
+                        │             │
+                    I 조리실 ──── J 뒷문 홀 ─ exit3
+```
 
 ## 실시간으로 실행 (MQTT)
 
@@ -100,7 +112,8 @@ docker stop fire-mqtt
 ## 진행 상황
 
 가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 실시간 파이프라인(Phase 6)도 마쳤고, 대피 경로(Phase 7)와 대시보드(Phase 8)까지 만들었습니다. 이상 탐지(Phase 5)는 선택 단계입니다.
-시뮬레이터는 구역 4개(A~D)에서 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
+학습과 비교에 쓰는 데이터는 구역 4개(A~D)로 만들고, 실시간 데모는 평면도의 10개 구역을 모두 씁니다.
+시뮬레이터는 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
 데이터 형식은 [data/README.md](data/README.md), 실험 기록은 [docs/experiments.md](docs/experiments.md)에 있습니다.
 전체 계획은 [CLAUDE.md](CLAUDE.md)에 있습니다.
 
