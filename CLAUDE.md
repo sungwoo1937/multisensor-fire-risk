@@ -73,6 +73,7 @@
 │   ├── evaluate.py         # 평가 지표, 임계값 규칙의 성적
 │   ├── compare.py          # 규칙과 AI 비교표, 어려운 조건 시험
 │   ├── alarm.py            # AI의 답이 15초 이어질 때만 경보
+│   ├── broker.py           # MQTT 브로커 연결 (publisher, inference가 함께 사용)
 │   ├── publisher.py        # 가상 센서값을 MQTT로 발행
 │   ├── inference.py        # MQTT 구독 → 추론 → 위험도 발행
 │   └── route.py            # 구역 그래프 + Dijkstra
@@ -98,7 +99,7 @@
 - 샘플링 주기: 1초
 - MQTT 토픽
   - 센서값: `sensors/<zone>/<node>`
-  - 위험도: `risk/<zone>` → `{"zone": "A", "ts": ..., "risk": 0~100, "label": "fire", "confidence": 0.87}`
+  - 위험도: `risk/<zone>` → `{"zone": "A", "ts": ..., "risk": 0~100, "label": "fire", "confidence": 0.87, "rule_alarm": false, "ai_alarm": true}`
   - 상태: `status/<node>` (센서 끊김 등)
 
 학습용 CSV는 위 필드에 `run_id`(실험 회차)와 `label`(상황)을 더한 형태로 저장한다.
@@ -189,7 +190,8 @@
 
 ### Phase 6. 실시간 파이프라인
 - [x] Mosquitto 설치, publisher로 가상 센서값 발행
-- [ ] inference에서 구독 → 추론 → `risk/<zone>` 발행
+- [x] inference에서 구독 → 추론 → `risk/<zone>` 발행
+- [ ] 알코올이 끝난 뒤 회복 구간을 가스 누출로 착각하는 문제 줄이기
 - [ ] fail-safe (센서 끊김, 추론 실패 시 규칙 경보 유지)
 
 ### Phase 7. 대피 경로
@@ -228,6 +230,7 @@
 - 2026-12-23: AI 경보는 `fire`라는 답이 15초 이어질 때만 울림. 감지가 약 14초 늦어지지만 노이즈 5배의 오경보가 38회차에서 1회차로 줄어듦. 실제 센서 데이터가 생기면 다시 정함.
 - 2026-12-23: 회차의 용도를 시드로 구분함. 1~140은 시뮬레이터 기본 회차, 3000번대는 학습용, 7000번대는 설정 고르기용, 11000번대는 시험용. 결과를 본 시험용 회차로 설정을 고르지 않음.
 - 2026-12-23: Mosquitto는 Homebrew 대신 Docker(Colima)로 실행함. 이 Mac(macOS 13)에서는 Homebrew로 설치하면 다른 패키지 14개를 새로 빌드하거나 업그레이드해야 하기 때문. 비밀번호가 없으므로 127.0.0.1에서만 접속하게 함. 팀에서 Raspberry Pi와 연결할 때는 비밀번호를 설정해야 함.
+- 2026-12-23: 위험도는 (화재 확률 + 가스 누출 확률) × 100으로 하고, 규칙 경보나 15초 이어진 AI 경보가 울리면 90 이상으로 올림. 어느 쪽이 울렸는지 알 수 있도록 `risk/<zone>` 메시지에 `rule_alarm`, `ai_alarm`을 더함.
 
 ## 12. 나중에 실제 실험할 때 안전 메모
 

@@ -60,13 +60,16 @@ jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열
 # 1. 브로커 켜기 (이 컴퓨터 안에서만 접속 가능)
 docker run -d --rm --name fire-mqtt -p 127.0.0.1:1883:1883 -v "$PWD/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2
 
-# 2. 오가는 메시지 보기 (다른 터미널에서)
-docker exec -it fire-mqtt mosquitto_sub -t 'sensors/#' -v
+# 2. 추론 서비스 켜기 (python src/train_varied.py로 만든 모델이 필요)
+python src/inference.py
 
-# 3. 구역 B의 화재를 10배 속도로 보내기
+# 3. 구역별 위험도 메시지 보기 (다른 터미널에서)
+docker exec -it fire-mqtt mosquitto_sub -t 'risk/#' -v
+
+# 4. 구역 B의 화재를 10배 속도로 보내기 (또 다른 터미널에서)
 python src/publisher.py --situation fire --zone B --speed 10
 
-# 4. 브로커 끄기
+# 5. 브로커 끄기
 docker stop fire-mqtt
 ```
 
