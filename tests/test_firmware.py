@@ -93,3 +93,11 @@ def test_unreadable_temperature_does_not_stop_smoke_alarm(library):
     assert not board.update(100_000, temp=math.nan, hum=math.nan)["fire"]
     answers = [board.update(t * 1000, temp=math.nan, hum=math.nan, smoke=2000) for t in range(101, 110)]
     assert answers[-1]["fire"]
+
+
+def test_late_first_temperature_is_not_a_rise(library):
+    board = Board(library)
+    for t in range(100):
+        board.update(t * 1000, temp=math.nan, hum=math.nan)
+    answers = [board.update(t * 1000, temp=24, smoke=1250) for t in range(100, 120)]
+    assert not any(answer["fire"] for answer in answers)

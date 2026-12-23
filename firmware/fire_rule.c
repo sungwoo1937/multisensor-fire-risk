@@ -89,6 +89,10 @@ Alarm fire_rule_update(FireRule *rule, uint32_t now_ms, const Reading *reading) 
     if (read_ok) {
         rule->last_good[0] = value[TEMP];
         rule->last_good[1] = value[HUM];
+        if (!rule->has_temp && rule->calibrated && !rule->has_saved) { /* 처음 읽힌 온도와 습도를 기준선으로 삼는다 */
+            rule->baseline[TEMP] = value[TEMP];
+            rule->baseline[HUM] = value[HUM];
+        }
         rule->has_temp = true;
     } else {
         value[TEMP] = rule->last_good[0];

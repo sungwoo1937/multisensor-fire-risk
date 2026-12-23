@@ -8,19 +8,50 @@ AI 모델을 쓰지 않으므로 모델 파일이 없거나 망가져도 켤 수
 
 import argparse
 import json
+import os
 import time
+from pathlib import Path
+
+import numpy as np
 
 from baseline import LiveRule, RangeWatch
 from broker import close, connect, send_status
+from reader import SensorReader
 
 NAME = "safety"  # status/safety로 상태를 알린다
 SILENT_S = 10  # 값이 이만큼(초) 오지 않으면 센서가 끊긴 것으로 본다. 다시 오면 곧바로 연결된 것으로 바꾼다
+BASELINES_PATH = Path(__file__).resolve().parent.parent / "models" / "baselines.json"
+SAVE_EVERY_S = 60  # 기준선을 파일에 저장하는 간격(초)
+
+
+def load_baselines(path):
+    """저장해 둔 기준선을 읽는다. 파일이 없거나 깨졌으면 빈 사전이다. 그러면 처음처럼 60초 동안 새로 잰다."""
+    try:
+        saved = json.loads(Path(path).read_text(encoding="utf-8"))
+        baselines = {node: np.array(values, dtype=float) for node, values in saved.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+    size = len(LiveRule.COLUMNS)
+    return {node: values for node, values in baselines.items() if values.shape == (size,) and np.isfinite(values).all()}
+
+
+def save_baselines(path, baselines):
+    """다른 파일에 다 쓴 뒤 이름을 바꾼다. 쓰는 도중에 전원이 꺼져도 예전 파일이 남는다."""
+    path = Path(path)
+    path.parent.mkdir(exist_ok=True)
+    unfinished = path.with_suffix(".tmp")
+    with open(unfinished, "w", encoding="utf-8") as file:
+        json.dump({node: [round(float(value), 2) for value in values] for node, values in baselines.items()}, file)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(unfinished, path)
 
 
 class SafetyNet:
     """모든 노드의 규칙 경보와 연결 상태를 지켜본다."""
 
-    def __init__(self):
+    def __init__(self, baselines=None):
+        self.saved = dict(baselines or {})  # 노드 -> 전에 재 둔 기준선
         self.rules = {}  # 노드 -> LiveRule
         self.watches = {}  # 노드 -> RangeWatch
         self.unusual = {}  # 노드 -> 평소와 다른 센서. 예: {"gas_raw": "low"}
@@ -32,7 +63,7 @@ class SafetyNet:
     def update(self, message, now):
         """새 값을 받고 (다시 연결됐는지, 구역 경보가 바뀌었는지)를 돌려준다."""
         node, zone = message["node"], message["zone"]
-        rule = self.rules.setdefault(node, LiveRule())
+        rule = self.rules.setdefault(node, LiveRule(self.saved.get(node)))
         before, previous_t = self.zone_alarm(zone), rule.t
         alarm = rule.update(message)
 
@@ -64,6 +95,14 @@ class SafetyNet:
         return {name: direction for node, unusual in list(self.unusual.items()) if self.zones[node] == zone
                 for name, direction in unusual.items()}
 
+    def good_baselines(self):
+        """저장할 기준선. 경보가 울리거나 평소와 다른 노드는 전에 저장한 값을 그대로 둔다."""
+        for node, rule in list(self.rules.items()):
+            calm = not any(self.alarms.get(node, {}).values()) and not self.unusual.get(node)
+            if rule.calibrated and calm and node not in self.offline:
+                self.saved[node] = rule.baseline.copy()
+        return self.saved
+
     def judged_zones(self):
         """기준선을 다 재서 경보를 판단할 수 있는 구역들."""
         return sorted({self.zones[node] for node in list(self.alarms)})
@@ -87,8 +126,10 @@ def main():
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=1883)
     parser.add_argument("--speed", type=float, default=1, help="publisher.py의 --speed와 같은 값을 준다")
+    parser.add_argument("--baselines", default=str(BASELINES_PATH), help="기준선을 저장할 파일. 빈 값이면 저장하지 않는다")
     args = parser.parse_args()
-    net = SafetyNet()
+    net = SafetyNet(load_baselines(args.baselines) if args.baselines else None)
+    reader = SensorReader()
 
     def clock():
         """센서값을 10배 빠르게 보내면 이 시계도 10배 빠르게 간다."""
@@ -96,7 +137,7 @@ def main():
 
     def on_message(client, userdata, mqtt_message):
         try:
-            message = json.loads(mqtt_message.payload)
+            message = reader.read(mqtt_message.topic, mqtt_message.payload)
             connected, changed = net.update(message, clock())
         except (ValueError, KeyError, TypeError) as error:
             print(f"형식이 잘못된 메시지를 건너뜁니다: {mqtt_message.topic} ({error!r})", flush=True)
@@ -113,9 +154,16 @@ def main():
 
     client = connect(args.host, args.port, topic="sensors/+/+", on_message=on_message, name=NAME)
     print("규칙 경보와 센서 연결을 지켜봅니다. 멈추려면 Ctrl + C", flush=True)
+    saved_at = time.monotonic()
     try:
         while True:
             time.sleep(1)
+            if args.baselines and time.monotonic() - saved_at >= SAVE_EVERY_S:
+                saved_at = time.monotonic()
+                try:
+                    save_baselines(args.baselines, net.good_baselines())
+                except OSError as error:  # 저장하지 못해도 경보는 계속해야 한다
+                    print(f"기준선을 저장하지 못했습니다. ({error})", flush=True)
             # 바뀌지 않아도 매초 다시 보낸다. 브로커가 다시 시작되거나 늦게 접속한 쪽도 경보를 알 수 있다.
             for zone in net.judged_zones():
                 send_alarm(client, zone, net.zone_alarm(zone), net.zone_unusual(zone))

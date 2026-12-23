@@ -20,7 +20,16 @@ def connect(host="localhost", port=1883, topic=None, on_message=None, name=None)
     name을 주면 연결될 때 online을 알리고, 갑자기 죽으면 브로커가 대신 offline을 알린다.
     """
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    client.on_message = on_message
+
+    def safe_on_message(client, userdata, mqtt_message):
+        """처리하지 못한 오류가 나면 메시지를 받는 일이 통째로 멈춘다. 그 메시지만 버리고 계속한다."""
+        try:
+            on_message(client, userdata, mqtt_message)
+        except Exception as error:
+            print(f"메시지를 처리하지 못해 건너뜁니다: {mqtt_message.topic} ({error!r})", flush=True)
+
+    if on_message:
+        client.on_message = safe_on_message
     if name:
         # 유언(last will): 연결이 비정상적으로 끊기면 브로커가 대신 보내 주는 메시지
         client.will_set(f"status/{name}", json.dumps({"node": name, "state": "offline"}), qos=1, retain=True)

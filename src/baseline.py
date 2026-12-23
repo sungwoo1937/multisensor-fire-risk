@@ -216,4 +216,6 @@ class RangeWatch:
             at_rail = value <= RAILS[0] or value >= RAILS[1]
             if t - self.changed[name][0] >= STUCK_S or (at_rail and t - self.changed[name][0] >= RANGE_HOLD_S):
                 faults[name] = "fault"
+        if message.get("dht_lost_s", 0) >= STUCK_S:  # 온습도 센서를 계속 읽지 못한다
+            faults["temp"] = "fault"
         return faults

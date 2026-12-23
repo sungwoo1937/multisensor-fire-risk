@@ -78,14 +78,15 @@ def test_late_or_repeated_message_is_ignored(model, fire_run):
     assert len(monitor.recent) == before
 
 
-def test_restarted_sensor_measures_baseline_again(model, fire_run):
+def test_restarted_sensor_keeps_old_baseline_until_measured_again(model, fire_run):
     rows = fire_run[fire_run["node"] == "A1"].to_dict("records")[:200]
     monitor = NodeMonitor(model)
     for row in rows:
         monitor.update(row)
-    assert monitor.rule.baseline is not None
-    assert monitor.update(rows[0]) is None
-    assert monitor.rule.baseline is None
+    before = monitor.rule.baseline.copy()
+    assert monitor.update(rows[0]) is None  # 30초를 다시 모으기 전에는 AI가 답하지 않는다
+    assert len(monitor.recent) == 1 and not monitor.rule.calibrated
+    assert monitor.rule.baseline.tolist() == before.tolist()
 
 
 def test_rule_alarm_continues_when_ai_fails(fire_run):

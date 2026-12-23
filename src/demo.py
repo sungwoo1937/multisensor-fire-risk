@@ -66,8 +66,8 @@ def main():
     speed = ["--speed", str(args.speed)]
     programs = {}
     try:
-        programs["safety"] = start("safety", *speed)
-        programs["inference"] = start("inference")
+        programs["safety"] = start("safety", *speed, "--baselines", "")  # 데모는 매번 새 건물이라 기준선을 기억하지 않는다
+        programs["inference"] = start("inference", "--baselines", "")
         programs["guide"] = start("guide", *speed)
         programs["dashboard"] = start("dashboard")
         print("프로그램 4개를 켜는 중입니다.", flush=True)
