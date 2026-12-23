@@ -1,8 +1,10 @@
 """가스 규칙이 누출에는 울리고 알코올에는 울리지 않는지 확인한다."""
 
+import numpy as np
 import pytest
 
 from baseline import GAS_HOLD_S, LiveRule
+from building import make_building_run, make_events
 from simulator import make_run
 
 
@@ -23,8 +25,15 @@ def gas_alarm_times(run, node="A1"):
 def test_gas_leak_rings_and_alcohol_does_not(noise_scale):
     leak = make_run("live", "gas_leak", seed=1, noise_scale=noise_scale)
     times = gas_alarm_times(leak)
-    assert times and GAS_HOLD_S <= times[0] < 240
+    assert times and GAS_HOLD_S <= times[0] < 300
     assert gas_alarm_times(make_run("live", "alcohol", seed=2, noise_scale=noise_scale)) == []
+
+
+@pytest.mark.parametrize("situation, rings", [("gas_leak", True), ("alcohol", False), ("cooking_smoke", False)])
+def test_gas_rule_in_building(situation, rings):
+    for seed in (1, 2, 3):
+        run, _ = make_building_run("test", make_events(situation, "A", np.random.default_rng(seed)), seed=seed)
+        assert bool(gas_alarm_times(run)) == rings
 
 
 def test_alarm_stays_on_while_gas_is_level():

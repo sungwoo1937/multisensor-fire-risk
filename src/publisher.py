@@ -7,8 +7,11 @@ import argparse
 import json
 import time
 
+import numpy as np
+
 from broker import close, connect
-from simulator import BASELINE, LIVE_SITUATIONS, SENSORS, make_run, make_spread_run
+from building import LIVE_SITUATIONS, FAULTS, ZONES, make_building_run, make_events
+from simulator import SENSORS
 
 FIELDS = ["node", "zone", "ts"] + SENSORS + ["flame"]
 
@@ -47,18 +50,18 @@ def publish_run(client, run, speed=1):
 def main():
     parser = argparse.ArgumentParser(description="가상 센서값을 MQTT로 보낸다.")
     parser.add_argument("--situation", choices=LIVE_SITUATIONS, default="fire", help="상황")
-    parser.add_argument("--zone", choices=[node[0] for node in BASELINE], default="A", help="사건이 일어나는(번지는 화재는 시작되는) 구역")
+    parser.add_argument("--zone", choices=ZONES, default="A", help="사건이 시작되는 구역")
     parser.add_argument("--speed", type=float, default=1, help="몇 배 빠르게 보낼지")
-    parser.add_argument("--seed", type=int, default=20000, help="무작위 값의 시작 번호")
+    parser.add_argument("--seed", type=int, default=20008, help="무작위 값의 시작 번호. 바꾸면 세기, 속도, 문의 상태가 달라진다")
+    parser.add_argument("--fault", choices=FAULTS, default="low", help="sensor_fault에서 고장의 종류")
+    parser.add_argument("--minutes", type=float, default=15, help="재생할 길이(분)")
     parser.add_argument("--cut-at", type=float, help="이 시각(초)부터 사건 구역의 센서가 끊긴 것처럼 보내지 않는다")
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=1883)
     args = parser.parse_args()
 
-    if args.situation == "fire_spread":
-        run = make_spread_run("live", zone=args.zone, seed=args.seed)
-    else:
-        run = make_run("live", args.situation, zone=args.zone, seed=args.seed, nodes=list(BASELINE))
+    events = make_events(args.situation, args.zone, np.random.default_rng(args.seed), fault=args.fault)
+    run, _ = make_building_run("live", events, seconds=int(args.minutes * 60), seed=args.seed)
 
     if args.cut_at is not None:
         t = run["ts"] - run["ts"].min()

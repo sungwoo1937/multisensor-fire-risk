@@ -3,7 +3,8 @@
 import pytest
 
 from alarm import hold_alarm
-from baseline import RANGE_HOLD_S, THRESHOLDS, USUAL_CHANGE, fire_alarm
+import baseline
+from baseline import FIRE_HOLD_S, HEAVY_SMOKE, RANGE_HOLD_S, STUCK_S, USUAL_CHANGE, rise_from_baseline
 from features import make_windows
 from guide import Guide
 from safety import SILENT_S, SafetyNet
@@ -15,9 +16,12 @@ def fire_run():
     return make_run("live", "fire", zone="B", seed=20000)
 
 
-def test_same_rule_alarm_as_file(fire_run):
+def test_same_rule_alarm_as_file(fire_run, monkeypatch):
+    monkeypatch.setattr(baseline, "ADAPT_S", float("inf"))  # 파일로 계산할 때는 기준선이 고정되어 있다
     net = SafetyNet()
-    expected = fire_alarm(fire_run, THRESHOLDS, min_sensors=2)
+    rise = rise_from_baseline(fire_run, ["temp", "smoke_raw", "flame"])
+    burning = ((rise["smoke_raw"] >= 500) & ((rise["temp"] >= 5) | (rise["flame"] >= 1))) | (rise["smoke_raw"] >= HEAVY_SMOKE)
+    expected = hold_alarm(fire_run, burning, FIRE_HOLD_S)
     for row, alarm in zip(fire_run.to_dict("records"), expected):
         net.update(row, now=0)
         assert net.alarms.get(row["node"], {"fire": False})["fire"] == alarm
@@ -64,7 +68,8 @@ def feed(run):
 
 
 @pytest.mark.parametrize("situation", ["cold_air", "sensor_fault"])
-def test_unusual_same_as_file(situation):
+def test_unusual_same_as_file(situation, monkeypatch):
+    monkeypatch.setattr(baseline, "ADAPT_S", float("inf"))
     run = make_run("test", situation, zone="B", seed=20001)
     windows = make_windows(run, cut_low=False)
     over = (windows[[f"{name}_mean" for name in USUAL_CHANGE]].abs() > list(USUAL_CHANGE.values())).any(axis=1)
@@ -89,6 +94,30 @@ def test_broken_gas_sensor_is_unusual_but_not_alarm():
 def test_long_normal_run_is_not_unusual():
     run = make_run("test", "normal", seed=20003, before=3600, stimulus=0, recovery=0)
     assert not any(feed(run).values())
+
+
+def make_rows(gas, seconds=300):
+    """gas(t)만 다르고 나머지는 평소처럼 조금씩 흔들리는 노드."""
+    return [{"node": "A1", "zone": "A", "ts": t, "temp": 24, "hum": 40, "smoke_raw": 600 + t % 5,
+             "gas_raw": gas(t), "flame": 0} for t in range(seconds)]
+
+
+@pytest.mark.parametrize("gas", [lambda t: 800 + t % 5 if t < 120 else 4095, lambda t: 800 + t % 5 if t < 120 else 802])
+def test_broken_sensor_is_called_fault_not_gas_leak(gas):
+    net = SafetyNet()
+    for row in make_rows(gas):
+        net.update(row, now=0)
+        assert net.zone_alarm("A") == []
+        if row["ts"] >= 120 + STUCK_S:
+            assert net.zone_unusual("A") == {"gas_raw": "fault"}
+
+
+def test_baseline_follows_slow_change_but_not_smoke():
+    rule = baseline.LiveRule()
+    for t in range(4 * 3600):
+        rule.update({"ts": t, "temp": 24 + t / 3600 * 0.8, "hum": 40, "smoke_raw": 600 if t < 7200 else 800, "gas_raw": 800, "flame": 0})
+    assert rule.baseline[0] > 26  # 네 시간 동안 3.2도 오른 방의 온도를 따라간다
+    assert rule.baseline[2] == 600  # 갑자기 늘어난 연기는 평소로 여기지 않는다
 
 
 def test_restarted_sensor_forgets_old_values():

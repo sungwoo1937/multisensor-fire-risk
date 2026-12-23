@@ -2,7 +2,7 @@
 
 구역마다 노드가 하나씩 있다. 학습과 비교에 쓰는 회차는 구역 4개(A~D)로 만들고,
 실시간으로 보낼 때는 평면도의 모든 구역을 쓴다.
-사건은 한 구역에서만 일어나고 나머지 구역은 평소 상태다. 번지는 화재(make_spread_run)만 예외다.
+한 회차에서 사건은 한 구역에서만 일어나고, 나머지 구역은 평소 상태다.
 
     센서값 = 평소 값(기준선 + 드리프트 + 노이즈) + 상승폭 × 자극 세기
 
@@ -11,13 +11,10 @@
     정상 구간(세기 0) → 자극 구간(0에서 1로 상승) → 회복 구간(다시 0으로 감소)
 """
 
-import heapq
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-from floor_plan import EDGES, EXITS
 
 SENSORS = ["temp", "hum", "smoke_raw", "gas_raw"]
 
@@ -90,14 +87,6 @@ UNSEEN_RISE = {
 UNSEEN_STIMULUS_S = 240
 UNSEEN_RISE_PART = 0.5
 
-# 번지는 화재: 불이 통로를 따라 옆 구역으로 옮겨 가다가 모든 구역에서 동시에 꺼지기 시작한다.
-SPREAD_S_PER_M = 30  # 통로 1m를 번지는 데 걸리는 시간(초). 임의로 정한 값이다
-SPREAD_RANDOM = (0.8, 1.2)  # 통로마다 번지는 시간을 이 범위에서 다르게 한다
-SPREAD_BURN_S = 420  # 첫 불이 난 뒤 꺼지기 시작할 때까지의 시간(초)
-
-# 실시간으로 재생할 수 있는 상황
-LIVE_SITUATIONS = [*RISE, *UNSEEN_RISE, "fire_spread"]
-
 FLAME_LEVEL = 0.6  # 화재에서 자극 세기가 이 값을 넘으면 불꽃 센서가 1이 된다
 RECOVERY_S = 60  # 회복이 빠른 정도. 이 시간마다 세기가 약 37%로 줄어든다
 
@@ -134,23 +123,23 @@ def make_level(before, stimulus, recovery, rise_part):
     ])
 
 
-def make_node(node, situation, level, in_stimulus, rng,
+def make_node(node, situation, before, stimulus, recovery, rng,
               noise_scale=1, strength_range=STRENGTH_RANGE):
-    """노드 하나가 한 회차 동안 보내는 값을 표(DataFrame)로 만든다.
-
-    level은 매초의 자극 세기(0~1), in_stimulus는 매초가 자극 구간인지(True/False)다.
-    """
-    seconds = len(level)
+    """노드 하나가 한 회차 동안 보내는 값을 표(DataFrame)로 만든다."""
+    seconds = before + stimulus + recovery
+    t = np.arange(seconds)
 
     values = {name: make_sensor(node, name, seconds, rng, noise_scale) for name in SENSORS}
 
     # 회차마다 자극의 강도를 조금씩 다르게 한다.
     strength = rng.uniform(*strength_range)
+    level = make_level(before, stimulus, recovery, RISE_PART.get(situation, UNSEEN_RISE_PART))
     rise = RISE.get(situation) or UNSEEN_RISE[situation]
     for name in SENSORS:
         values[name] = values[name] + rise[name] * strength * level
 
     # 상황 이름은 자극 구간에만 붙이고, 앞뒤 구간은 normal로 둔다.
+    in_stimulus = (t >= before) & (t < before + stimulus)
     label = np.where(in_stimulus, situation, "normal")
 
     flame = (label == "fire") & (level > FLAME_LEVEL)
@@ -158,7 +147,7 @@ def make_node(node, situation, level, in_stimulus, rng,
     return pd.DataFrame({
         "node": node,
         "zone": node[0],  # "A1"의 첫 글자가 구역 이름이다.
-        "ts": START_TS + np.arange(seconds),
+        "ts": START_TS + t,
         "temp": values["temp"].round(1),
         "hum": values["hum"].clip(0, 100).round(1),
         # ADC 값은 0~4095 사이의 정수다.
@@ -167,17 +156,6 @@ def make_node(node, situation, level, in_stimulus, rng,
         "flame": flame.astype(int),
         "label": label,
     })
-
-
-def join_nodes(run_id, tables, rng, missing_rate):
-    """노드별 표를 한 회차로 합친다."""
-    # 실제로 메시지가 도착하는 순서처럼 시간순으로 섞는다.
-    run = pd.concat(tables).sort_values(["ts", "node"], ignore_index=True)
-    run.insert(0, "run_id", run_id)
-
-    # 통신이 가끔 끊기는 것처럼 일부 행을 무작위로 뺀다.
-    arrived = rng.random(len(run)) >= missing_rate
-    return run[arrived].reset_index(drop=True)
 
 
 def make_run(run_id, situation, zone="A", seed=0,
@@ -195,61 +173,20 @@ def make_run(run_id, situation, zone="A", seed=0,
     if zone not in [node[0] for node in nodes]:
         raise ValueError(f"구역 {zone}에는 노드가 없습니다.")
 
-    level = make_level(before, stimulus, recovery, RISE_PART.get(situation, UNSEEN_RISE_PART))
-    t = np.arange(len(level))
-    in_stimulus = (t >= before) & (t < before + stimulus)
-
     rng = np.random.default_rng(seed)
     tables = []
     for node in nodes:
         node_situation = situation if node[0] == zone else "normal"
-        tables.append(make_node(node, node_situation, level, in_stimulus, rng, noise_scale, strength_range))
-    return join_nodes(run_id, tables, rng, missing_rate)
+        tables.append(make_node(node, node_situation, before, stimulus, recovery, rng,
+                                noise_scale, strength_range))
 
+    # 실제로 메시지가 도착하는 순서처럼 시간순으로 섞는다.
+    run = pd.concat(tables).sort_values(["ts", "node"], ignore_index=True)
+    run.insert(0, "run_id", run_id)
 
-def spread_delays(zone, rng):
-    """zone에서 난 불이 각 구역에 도착하기까지 걸리는 시간(초)을 구한다.
-
-    가장 먼저 도착하는 길을 찾는 문제라서, 대피 경로(route.py)와 같은 Dijkstra를 쓴다.
-    """
-    corridors = {}
-    for (a, b), distance in EDGES.items():
-        if a not in EXITS and b not in EXITS:
-            seconds = distance * SPREAD_S_PER_M * rng.uniform(*SPREAD_RANDOM)
-            corridors.setdefault(a, {})[b] = seconds
-            corridors.setdefault(b, {})[a] = seconds
-
-    delays = {}
-    waiting = [(0, zone)]  # (도착 시간, 구역). 먼저 도착하는 것부터 꺼낸다
-    while waiting:
-        delay, here = heapq.heappop(waiting)
-        if here in delays:  # 다른 길로 더 먼저 도착한 구역
-            continue
-        delays[here] = delay
-        for there, seconds in corridors[here].items():
-            heapq.heappush(waiting, (delay + seconds, there))
-    return delays
-
-
-def make_spread_run(run_id, zone="A", seed=0, before=120, burn=SPREAD_BURN_S, recovery=240,
-                    missing_rate=MISSING_RATE, noise_scale=1):
-    """zone에서 시작해 옆 구역으로 번지는 화재 한 회차를 만든다. 평면도의 모든 구역이 들어 있다.
-
-    구역마다 불이 도착한 때부터 한 구역 화재와 같은 속도로 커진다. 라벨은 불이 붙은 동안만 fire다.
-    """
-    rng = np.random.default_rng(seed)
-    delays = spread_delays(zone, rng)
-    t = np.arange(before + burn + recovery)
-    out = before + burn  # 모든 구역의 불이 꺼지기 시작하는 시각
-
-    tables = []
-    for node in BASELINE:
-        start = before + delays[node[0]]
-        growing = ((t - start) / STIMULUS_S["fire"]).clip(0, 1)
-        level_at_out = np.clip((out - start) / STIMULUS_S["fire"], 0, 1)
-        level = np.where(t < out, growing, level_at_out * np.exp(-(t - out) / RECOVERY_S))
-        tables.append(make_node(node, "fire", level, (t >= start) & (t < out), rng, noise_scale))
-    return join_nodes(run_id, tables, rng, missing_rate)
+    # 통신이 가끔 끊기는 것처럼 일부 행을 무작위로 뺀다.
+    arrived = rng.random(len(run)) >= missing_rate
+    return run[arrived].reset_index(drop=True)
 
 
 def main():

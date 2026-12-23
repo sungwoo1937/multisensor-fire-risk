@@ -4,7 +4,8 @@ import pytest
 from sklearn.ensemble import RandomForestClassifier
 
 from alarm import HOLD_S, hold_alarm
-from baseline import THRESHOLDS, LiveRule, fire_alarm
+import baseline
+from baseline import LiveRule
 from dataset import make_hard_runs
 from features import FEATURES, make_windows
 from inference import ALARM_RISK, NodeMonitor, ask_trees
@@ -32,22 +33,23 @@ def feed(model, rows):
     return {ts: result for ts, result in results.items() if result is not None}
 
 
-def test_same_answer_as_file(model, fire_run):
+def test_same_answer_as_file(model, fire_run, monkeypatch):
+    monkeypatch.setattr(baseline, "ADAPT_S", float("inf"))  # 파일로 계산할 때는 기준선이 고정되어 있다
     results = feed(model, fire_run[fire_run["node"] == "A1"].to_dict("records"))
 
     windows = make_windows(fire_run)
     windows = windows[windows["node"] == "A1"].reset_index(drop=True)
     answer = model.predict(windows[FEATURES])
     held = hold_alarm(windows, windows["ts"].notna() & (answer == "fire"), HOLD_S)
-    rule = fire_alarm(fire_run, THRESHOLDS, min_sensors=2)
-    rule = rule[fire_run["node"] == "A1"]
-    rule_at = dict(zip(fire_run.loc[rule.index, "ts"], rule))
+    live = LiveRule()
+    rule_at = {row["ts"]: live.update(row) for row in fire_run[fire_run["node"] == "A1"].to_dict("records")}
+    rule_at = {ts: bool(result and result["fire"]) for ts, result in rule_at.items()}
 
     assert list(results) == windows["ts"].tolist()
     assert [r["label"] for r in results.values()] == answer.tolist()
     assert [r["ai_alarm"] for r in results.values()] == held.tolist()
     assert [r["rule_alarm"] for r in results.values()] == [rule_at[ts] for ts in results]
-    assert held.any() and rule.any()  # 두 경보가 실제로 울리는 회차로 비교했는지
+    assert held.any() and any(rule_at.values())  # 두 경보가 실제로 울리는 회차로 비교했는지
 
 
 def test_ask_trees_gives_same_chances_as_model(model, fire_run):

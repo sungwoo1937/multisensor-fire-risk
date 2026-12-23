@@ -79,6 +79,32 @@ def test_no_way_out_differs_from_no_guide():
     assert view["route_known"] and view["route"] is None
 
 
+def test_blocked_zone_is_not_shown_as_safe():
+    board = Board()
+    board.on_message("risk/A", risk(0), now=0)
+    board.on_message("route/A", {"ts": time.time(), "route": ["A", "exit1"], "advice": "go",
+                                 "blocked": True, "evacuate": True}, now=0)
+    assert board.zone_view("A", now=0)["level"] == "caution"
+    assert board.view(0)["evacuate"] and not board.view(STALE_S + 1)["evacuate"]
+
+
+def test_reset_needs_our_own_page():
+    calls = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Board(), lambda: calls.append(1)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/reset"
+    try:
+        for headers in ({}, {"X-Reset": "1", "Host": "evil.example"}):
+            with pytest.raises(urllib.error.HTTPError):
+                urllib.request.urlopen(urllib.request.Request(url, method="POST", headers=headers))
+        assert not calls
+        urllib.request.urlopen(urllib.request.Request(url, method="POST", headers={"X-Reset": "1"}))
+        assert calls == [1]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_server_sends_only_listed_files():
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Board()))
     threading.Thread(target=server.serve_forever, daemon=True).start()
