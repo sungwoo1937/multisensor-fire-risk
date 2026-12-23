@@ -10,7 +10,6 @@ from collections import deque
 
 import joblib
 import numpy as np
-import pandas as pd
 
 from alarm import HOLD_S
 from baseline import CALIBRATION_S, LiveRule
@@ -23,6 +22,15 @@ COLUMNS = SENSORS + ["flame"]
 NAME = "inference"  # status/inference로 상태를 알린다
 ALARM_RISK = 90  # 경보가 울리면 위험도를 적어도 이만큼으로 올린다
 MIN_ROWS = 10  # 윈도우에 값이 이보다 적으면 AI가 판단하지 않는다
+
+
+def ask_trees(model, features):
+    """모델의 모든 결정 나무에 묻고 답을 평균 낸다.
+
+    model.predict_proba와 답이 같다. 한 줄씩 판단할 때는 나무마다 붙는 준비 작업을 건너뛰어 훨씬 빠르다.
+    """
+    row = np.array([[features[name] for name in FEATURES]], dtype=np.float32)
+    return np.mean([tree.predict_proba(row, check_input=False)[0] for tree in model.estimators_], axis=0)
 
 
 class NodeMonitor:
@@ -88,8 +96,7 @@ class NodeMonitor:
         rise = window[:, :len(SENSORS)] - self.rule.baseline[:len(SENSORS)]
         features = window_features(ts, rise, flame=window[:, -1])
 
-        chances = self.model.predict_proba(pd.DataFrame([features])[FEATURES])[0]
-        chances = dict(zip(self.model.classes_, chances))
+        chances = dict(zip(self.model.classes_, ask_trees(self.model, features)))
         label = max(chances, key=chances.get)
         return label, chances[label], 100 * sum(chances[name] for name in DANGER)
 
@@ -103,7 +110,6 @@ def main():
     if not VARIED_MODEL_PATH.exists():
         raise SystemExit("모델이 없습니다. 먼저 python src/train_varied.py를 실행하세요.")
     model = joblib.load(VARIED_MODEL_PATH)
-    model.n_jobs = 1
 
     monitors = {}  # 노드 이름 -> NodeMonitor
     shown = {}  # 구역 -> 마지막으로 화면에 보여 준 상태

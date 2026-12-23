@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from broker import close, connect
-from route import EDGES, ZONES
+from floor_plan import EDGES, EXITS, POSITIONS, ZONE_NAMES, ZONES
 
 NAME = "dashboard"
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -85,7 +85,8 @@ class Board:
     def view(self, now):
         return {"zones": {zone: self.zone_view(zone, now) for zone in ZONES},
                 "programs": {name: self.states.get(name, "offline") for name in PROGRAMS},
-                "edges": [list(edge) for edge in EDGES]}
+                "edges": [list(edge) for edge in EDGES],
+                "names": {**EXITS, **ZONE_NAMES}, "exits": list(EXITS), "positions": POSITIONS}
 
 
 def make_handler(board):

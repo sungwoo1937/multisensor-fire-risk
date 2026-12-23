@@ -3,7 +3,7 @@
 from guide import BLOCK_HOLD_S, CLEAR_S, Guide
 
 VIA_A = ["B", "A", "exit1"]
-VIA_D = ["B", "D", "exit2"]
+VIA_D = ["B", "C", "D", "exit2"]
 
 
 def risk(value, confidence=0.9, ai_alarm=False):
@@ -55,11 +55,16 @@ def test_safety_alarm_works_without_inference():
 
 def test_lost_sensor_is_not_treated_as_safe():
     guide = Guide()
-    route_from_b(guide, 0)
+
+    def route_from_f(now):
+        return guide.update(now)[0]["F"]
+
+    assert route_from_f(0) == ["F", "B", "A", "exit1"]
     guide.on_message("status/A1", {"node": "A1", "state": "offline"}, 1)
     guide.on_message("status/inference", {"node": "inference", "state": "offline"}, 1)
-    route_from_b(guide, 1)
-    assert route_from_b(guide, 10) == VIA_D
+    route_from_f(1)
+    assert route_from_f(10) == ["F", "G", "J", "exit3"]
     guide.on_message("status/A1", {"node": "A1", "state": "online"}, 11)
-    route_from_b(guide, 11)
-    assert route_from_b(guide, 20) == VIA_A
+    route_from_f(11)
+    # 원래 길이 조금 더 가깝지만 20%보다 작은 차이라서 안내를 다시 바꾸지 않는다.
+    assert route_from_f(20) == ["F", "G", "J", "exit3"]

@@ -1,6 +1,7 @@
 """가상 센서 데이터를 만든다.
 
-구역 4개(A~D)에 노드가 하나씩 있다.
+구역마다 노드가 하나씩 있다. 학습과 비교에 쓰는 회차는 구역 4개(A~D)로 만들고,
+실시간으로 보낼 때는 평면도의 모든 구역을 쓴다.
 한 회차에서 사건은 한 구역에서만 일어나고, 나머지 구역은 평소 상태다.
 
     센서값 = 평소 값(기준선 + 드리프트 + 노이즈) + 상승폭 × 자극 세기
@@ -23,7 +24,17 @@ BASELINE = {
     "B1": {"temp": 23.2, "hum": 43.0, "smoke_raw": 560, "gas_raw": 900},
     "C1": {"temp": 25.1, "hum": 37.5, "smoke_raw": 730, "gas_raw": 745},
     "D1": {"temp": 24.5, "hum": 41.5, "smoke_raw": 605, "gas_raw": 860},
+    # 아래 노드는 학습 데이터에 없다. 모델이 처음 보는 노드다.
+    "E1": {"temp": 24.8, "hum": 38.5, "smoke_raw": 590, "gas_raw": 780},
+    "F1": {"temp": 23.5, "hum": 42.0, "smoke_raw": 680, "gas_raw": 835},
+    "G1": {"temp": 23.8, "hum": 41.0, "smoke_raw": 625, "gas_raw": 790},
+    "H1": {"temp": 22.9, "hum": 39.0, "smoke_raw": 575, "gas_raw": 925},
+    "I1": {"temp": 25.6, "hum": 45.0, "smoke_raw": 760, "gas_raw": 890},
+    "J1": {"temp": 22.6, "hum": 44.0, "smoke_raw": 650, "gas_raw": 815},
 }
+
+# 학습과 비교에 쓰는 노드. 바꾸면 데이터가 모두 달라져 지금까지의 결과와 비교할 수 없다.
+STUDY_NODES = ["A1", "B1", "C1", "D1"]
 
 # 드리프트: 기준선에서 천천히 오르내리는 최대 폭
 DRIFT_SIZE = {"temp": 0.5, "hum": 1.5, "smoke_raw": 15, "gas_raw": 15}
@@ -138,8 +149,8 @@ def make_node(node, situation, before, stimulus, recovery, rng,
 
 def make_run(run_id, situation, zone="A", seed=0,
              before=120, stimulus=None, recovery=240, missing_rate=MISSING_RATE,
-             noise_scale=1, strength_range=STRENGTH_RANGE):
-    """모든 구역의 한 회차를 표로 만든다. seed가 같으면 결과도 같다.
+             noise_scale=1, strength_range=STRENGTH_RANGE, nodes=STUDY_NODES):
+    """nodes에 있는 모든 노드의 한 회차를 표로 만든다. seed가 같으면 결과도 같다.
 
     situation은 RISE에 있는 상황 이름이고, zone은 그 상황이 일어나는 구역이다.
     before, stimulus, recovery는 각 구간의 길이(초)다.
@@ -148,10 +159,12 @@ def make_run(run_id, situation, zone="A", seed=0,
     """
     if stimulus is None:
         stimulus = STIMULUS_S[situation]
+    if zone not in [node[0] for node in nodes]:
+        raise ValueError(f"구역 {zone}에는 노드가 없습니다.")
 
     rng = np.random.default_rng(seed)
     tables = []
-    for node in BASELINE:
+    for node in nodes:
         node_situation = situation if node[0] == zone else "normal"
         tables.append(make_node(node, node_situation, before, stimulus, recovery, rng,
                                 noise_scale, strength_range))
@@ -167,7 +180,7 @@ def make_run(run_id, situation, zone="A", seed=0,
 
 def main():
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    zones = [node[0] for node in BASELINE]
+    zones = [node[0] for node in STUDY_NODES]
     summary = {}
     seed = 0
 

@@ -55,7 +55,7 @@ def main():
     parser.add_argument("--port", type=int, default=1883)
     args = parser.parse_args()
 
-    run = make_run("live", args.situation, zone=args.zone, seed=args.seed)
+    run = make_run("live", args.situation, zone=args.zone, seed=args.seed, nodes=list(BASELINE))
     run["event_zone"] = run["zone"] == args.zone
 
     if args.cut_at is not None:

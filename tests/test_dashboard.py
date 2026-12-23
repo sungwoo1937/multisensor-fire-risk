@@ -10,6 +10,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from dashboard import STALE_S, Board, make_handler
+from floor_plan import ZONES
 
 
 def risk(value, ai_alarm=False):
@@ -68,7 +69,7 @@ def test_server_sends_only_listed_files():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     try:
-        assert set(json.load(urllib.request.urlopen(url + "/state"))["zones"]) == set("ABCD")
+        assert set(json.load(urllib.request.urlopen(url + "/state"))["zones"]) == set(ZONES)
         assert "<html" in urllib.request.urlopen(url + "/").read().decode()
         with pytest.raises(urllib.error.HTTPError):
             urllib.request.urlopen(url + "/../CLAUDE.md")

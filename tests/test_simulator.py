@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from simulator import ADC_MAX, BASELINE, RISE, SENSORS, make_run
+from simulator import ADC_MAX, BASELINE, RISE, SENSORS, STUDY_NODES, make_run
 
 ZONES = ["A", "B", "C", "D"]
 FALSE_ALARMS = ["cooking_smoke", "steam", "alcohol", "heat"]
@@ -68,7 +68,8 @@ def test_same_seed_gives_same_data():
 def test_normal_stays_near_each_node_baseline():
     run = make_full_run("test", "normal", before=3600, stimulus=0, recovery=0)
     # 드리프트가 여러 번 오르내리면 평균은 기준선으로 돌아온다.
-    for node, baseline in BASELINE.items():
+    for node in STUDY_NODES:
+        baseline = BASELINE[node]
         one = run[run["node"] == node]
         for name in SENSORS:
             assert abs(one[name].mean() - baseline[name]) < 0.01 * baseline[name]
@@ -170,3 +171,16 @@ def test_missing_only_removes_rows():
     kept = full.merge(run[["node", "ts"]], on=["node", "ts"])
     assert run.equals(kept)
     assert run.notna().all().all()
+
+
+# --- 평면도의 모든 구역 ---
+
+def test_live_run_has_every_node():
+    run = make_run("live", "fire", zone="G", nodes=list(BASELINE), missing_rate=0)
+    assert set(run["node"]) == set(BASELINE)
+    assert set(run[run["label"] == "fire"]["zone"]) == {"G"}
+
+
+def test_event_zone_must_have_a_node():
+    with pytest.raises(ValueError):
+        make_run("test", "fire", zone="G")
