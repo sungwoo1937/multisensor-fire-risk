@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>실내 재난 위험도와 대피 안내</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>실내 재난 위험도와 대피 안내</h1>
+    <p id="programs"></p>
+  </header>
+  <p id="warning" role="alert" hidden></p>
+
+  <main>
+    <section>
+      <svg id="map" viewBox="0 0 900 520" role="img" aria-label="구역 평면도. 같은 내용이 옆의 표에 있습니다.">
+        <defs>
+          <marker id="arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z"></path>
+          </marker>
+        </defs>
+        <g id="edges"></g>
+        <g id="arrows"></g>
+        <g id="places"></g>
+      </svg>
+      <ul id="legend"></ul>
+    </section>
+
+    <aside>
+      <h2>구역별 안내</h2>
+      <table>
+        <thead><tr><th>구역</th><th>상태</th><th>대피 경로</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <h2>바뀐 기록</h2>
+      <ol id="log"></ol>
+    </aside>
+  </main>
+  <footer>가상 센서 데이터로 만든 연습용 화면입니다. 법정 소방설비를 대신하지 않습니다.</footer>
+  <script src="/app.js"></script>
+</body>
+</html>
