@@ -52,9 +52,27 @@ python -m pytest          # 테스트
 jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열기
 ```
 
+## 실시간으로 실행 (MQTT)
+
+센서값을 전달하는 MQTT 브로커로 Mosquitto를 씁니다. Docker가 필요합니다. Mac에서 Colima를 쓴다면 먼저 `colima start`로 켭니다.
+
+```bash
+# 1. 브로커 켜기 (이 컴퓨터 안에서만 접속 가능)
+docker run -d --rm --name fire-mqtt -p 127.0.0.1:1883:1883 -v "$PWD/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2
+
+# 2. 오가는 메시지 보기 (다른 터미널에서)
+docker exec -it fire-mqtt mosquitto_sub -t 'sensors/#' -v
+
+# 3. 구역 B의 화재를 10배 속도로 보내기
+python src/publisher.py --situation fire --zone B --speed 10
+
+# 4. 브로커 끄기
+docker stop fire-mqtt
+```
+
 ## 진행 상황
 
-가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 다음은 실시간 파이프라인(Phase 6)입니다. 이상 탐지(Phase 5)는 선택 단계입니다.
+가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 지금은 실시간 파이프라인(Phase 6)을 만드는 중입니다. 이상 탐지(Phase 5)는 선택 단계입니다.
 시뮬레이터는 구역 4개(A~D)에서 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
 데이터 형식은 [data/README.md](data/README.md), 실험 기록은 [docs/experiments.md](docs/experiments.md)에 있습니다.
 전체 계획은 [CLAUDE.md](CLAUDE.md)에 있습니다.
