@@ -6,6 +6,7 @@ from baseline import THRESHOLDS, fire_alarm
 from dataset import load_runs
 
 FALSE_ALARMS = ["cooking_smoke", "steam", "alcohol", "heat"]
+DANGER = ["fire", "gas_leak"]  # 대피가 필요한 상황
 
 # 이름: (센서별 기준, 경보에 필요한 센서 수)
 RULES = {

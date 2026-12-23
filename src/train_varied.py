@@ -1,7 +1,7 @@
 """노이즈, 화재 속도, 강도를 다양하게 섞은 데이터로 랜덤 포레스트를 다시 학습한다.
 
 train.py의 모델은 노이즈가 늘 같은 데이터로 배워서, 노이즈가 커지면 평소도 화재라고 답했다.
-모델 설정은 그대로 두고 학습 데이터만 바꾼다.
+모델 설정은 그대로 두고 학습 데이터만 바꾼다. 안전한 상황의 회복 구간도 학습에 넣는다.
 """
 
 import joblib
@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
+from evaluate import FALSE_ALARMS
 from features import make_windows
 from simulator import BASELINE, RISE, make_run
 from train import MODEL_PATH, STEP_S, train_model
@@ -40,10 +41,21 @@ def make_varied_runs(runs_per_situation=RUNS_PER_SITUATION):
     return runs
 
 
+def keep_safe_recovery(windows):
+    """안전한 상황의 회복 구간을 normal로 학습하도록 남긴다.
+
+    빼 두면 알코올이 끝나고 가스가 천천히 줄어드는 모습을 가스 누출로 착각한다.
+    화재와 가스 누출의 회복 구간은 계속 뺀다. 아직 위험한데 안전하다고 배우면 안 되기 때문이다.
+    """
+    situation = windows["run_id"].str[:-4]  # "alcohol_001"에서 "alcohol"만 남긴다
+    safe = situation.isin(FALSE_ALARMS)
+    return windows.assign(recovery=windows["recovery"] & ~safe)
+
+
 def main():
     runs = make_varied_runs()
     windows = Parallel(n_jobs=4)(delayed(make_windows)(run, STEP_S) for run in runs)
-    windows = pd.concat(windows, ignore_index=True)
+    windows = keep_safe_recovery(pd.concat(windows, ignore_index=True))
 
     model = train_model(windows)
     VARIED_MODEL_PATH.parent.mkdir(exist_ok=True)

@@ -6,7 +6,7 @@ from dataset import split_runs
 from features import FEATURES, make_windows
 from simulator import make_run
 from train import train_model
-from train_varied import NOISE_SCALE, make_varied_runs
+from train_varied import NOISE_SCALE, keep_safe_recovery, make_varied_runs
 
 
 def test_split_keeps_runs_whole():
@@ -45,3 +45,10 @@ def test_varied_runs_differ_in_noise_and_fire_length():
 
     fire_seconds = [(run["label"] == "fire").sum() for run in runs]
     assert len(set(fire_seconds) - {0}) == 4  # 화재 회차 4개의 길이가 모두 다르다
+
+
+def test_only_safe_recovery_is_kept_for_training():
+    windows = pd.DataFrame({
+        "run_id": ["alcohol_001", "alcohol_001", "fire_001", "gas_leak_001"],
+        "recovery": [False, True, True, True]})
+    assert keep_safe_recovery(windows)["recovery"].tolist() == [False, False, True, True]

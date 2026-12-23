@@ -15,11 +15,11 @@ import pandas as pd
 from alarm import HOLD_S
 from baseline import CALIBRATION_S, THRESHOLDS
 from broker import connect
+from evaluate import DANGER
 from features import FEATURES, SENSORS, WINDOW_S, window_features
 from train_varied import VARIED_MODEL_PATH
 
 COLUMNS = SENSORS + ["flame"]
-DANGER = ["fire", "gas_leak"]  # 대피가 필요한 상황
 ALARM_RISK = 90  # 경보가 울리면 위험도를 적어도 이만큼으로 올린다
 MIN_ROWS = 10  # 윈도우에 값이 이보다 적으면 AI가 판단하지 않는다
 

@@ -13,13 +13,14 @@ from sklearn.metrics import f1_score
 from alarm import HOLD_S, hold_alarm
 from baseline import THRESHOLDS, fire_alarm
 from dataset import load_runs, make_hard_runs, split_runs
-from evaluate import evaluate
+from evaluate import DANGER, FALSE_ALARMS, evaluate
 from features import FEATURES, SENSORS, WINDOW_S, make_windows, window_features
 from simulator import RISE
 from train import MODEL_PATH
 from train_varied import VARIED_MODEL_PATH
 
-TEST_SEED = 11000  # 학습용(1~140, 3000~3209), 선택용(7000~7069) 회차와 겹치지 않게 한다
+# 학습용(1~140, 3000~3209), 선택용(7000~7069) 회차와 겹치지 않게 한다. 11000번대는 이전 모델을 시험할 때 썼다.
+TEST_SEED = 12000
 
 # 두 모델의 학습 범위를 모두 벗어난 조건들.
 # 다양한 데이터의 학습 범위는 노이즈 1~4배, 화재 120~480초, 강도 0.5~1.5다.
@@ -39,8 +40,11 @@ def add_alarms(data, models):
     """매초 윈도우를 만들고 규칙과 AI의 화재 경보를 나란히 붙인다."""
     windows = make_windows(data, step=1)
     for name, model in models.items():
-        windows[name] = model.predict(windows[FEATURES]) == "fire"
+        answer = pd.Series(model.predict(windows[FEATURES]))
+        windows[name] = answer == "fire"
+        windows[f"{name}_danger"] = answer.isin(DANGER)
     windows["ai_held"] = hold_alarm(windows, windows["ai_varied"], HOLD_S)
+    windows["ai_held_danger"] = windows["ai_varied_danger"]  # 15초 유지는 화재 경보에만 적용한다
 
     rule = data[["run_id", "node", "ts", "situation"]].copy()
     rule["rule"] = fire_alarm(data, THRESHOLDS, min_sensors=2)
@@ -54,6 +58,11 @@ def score(windows, name):
     result.update(evaluate(windows, windows[name]))
     normal = windows[windows["situation"] == "normal"]
     result["평소에 울림"] = normal[normal[name]]["run_id"].nunique()
+
+    # 안전한 상황에서 화재나 가스 누출이라고 답한 시간. 회복 구간도 넣는다. 규칙은 화재 경보만 있다.
+    safe = windows[windows["situation"].isin(FALSE_ALARMS)]
+    danger = safe.get(f"{name}_danger", safe[name])
+    result["위험 오답(초/회차)"] = round(danger.sum() / safe["run_id"].nunique(), 1)
     return result
 
 
