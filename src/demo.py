@@ -14,8 +14,8 @@ import webbrowser
 from pathlib import Path
 
 from broker import connect
+from building import FAULTS, LIVE_SITUATIONS
 from floor_plan import ZONES
-from simulator import RISE, UNSEEN_RISE
 
 SRC = Path(__file__).resolve().parent
 READY_TIMEOUT_S = 30
@@ -41,9 +41,11 @@ def wait_until_ready(online, programs):
 
 def main():
     parser = argparse.ArgumentParser(description="화재 데모를 재생한다.")
-    parser.add_argument("--situation", choices=[*RISE, *UNSEEN_RISE], default="fire")
+    parser.add_argument("--situation", choices=LIVE_SITUATIONS, default="fire")
     parser.add_argument("--zone", choices=ZONES, default="A")
     parser.add_argument("--speed", type=float, default=10, help="몇 배 빠르게 재생할지 (10 이하 추천)")
+    parser.add_argument("--seed", type=int, default=20008, help="바꾸면 불의 세기와 속도, 문의 상태가 달라진다")
+    parser.add_argument("--fault", choices=FAULTS, default="low", help="sensor_fault에서 고장의 종류")
     parser.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않는다")
     args = parser.parse_args()
 
@@ -64,7 +66,7 @@ def main():
     speed = ["--speed", str(args.speed)]
     programs = {}
     try:
-        programs["safety"] = start("safety")
+        programs["safety"] = start("safety", *speed)
         programs["inference"] = start("inference")
         programs["guide"] = start("guide", *speed)
         programs["dashboard"] = start("dashboard")
@@ -77,7 +79,8 @@ def main():
         time.sleep(3)
         print(f"구역 {args.zone}에서 {args.situation} 상황을 재생합니다. "
               f"처음 {60 / args.speed:.0f}초는 기준선을 잽니다.", flush=True)
-        programs["publisher"] = start("publisher", "--situation", args.situation, "--zone", args.zone, *speed)
+        programs["publisher"] = start("publisher", "--situation", args.situation, "--zone", args.zone,
+                                      "--seed", str(args.seed), "--fault", args.fault, *speed)
         programs["publisher"].wait()
         print("재생이 끝났습니다. 화면을 다 보았으면 Ctrl + C로 끄세요.", flush=True)
         while True:

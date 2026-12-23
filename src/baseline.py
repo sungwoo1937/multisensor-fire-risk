@@ -16,11 +16,24 @@ CALIBRATION_S = 60  # 회차가 시작된 뒤 이 시간 동안의 평균을 기
 # 불꽃은 0에서 1이 되면 기준을 넘은 것이다.
 THRESHOLDS = {"temp": 5, "smoke_raw": 500, "gas_raw": 300, "flame": 1}
 
-# 가스 누출 규칙: 가스가 기준 이상이면서 30초 전의 80%보다 줄지 않은 상태가 45초 이어지면 경보.
-# 알코올은 금방 날아가서 30초 만에 약 61%로 줄어들기 때문에 45초를 채우지 못한다.
+# 실시간 화재 규칙: 연기가 기준을 넘고 온도나 불꽃도 기준을 넘거나, 연기만으로도 아주 짙으면 경보.
+# "아무 센서나 두 개"로 하면 가스 난로(온도 + 가스)에도 울린다. 햇빛이 불꽃 센서를 잠깐 속일 수 있어 3초를 기다린다.
+HEAVY_SMOKE = 1200
+FIRE_HOLD_S = 3
+
+# 실시간 가스 누출 규칙: 가스가 기준 이상이면서 30초 전의 80%보다 줄지 않은 상태가 90초 이어지면 경보.
+# 알코올은 90초를 채우지 못한다. 연기가 가스보다 더 늘었으면 가스 누출이 아니라 불이나 요리다.
+GAS_LEVEL = 600
 GAS_LOOKBACK_S = 30
 GAS_KEEP = 0.8
-GAS_HOLD_S = 45
+GAS_HOLD_S = 90
+
+# 평소에는 기준선을 천천히 고친다. 하루 동안의 온도 변화나 센서의 느린 변화를 사건으로 착각하지 않게 한다.
+ADAPT_S = 1800
+
+# 센서 고장: 값이 잴 수 있는 범위의 끝에 붙어 있거나, 같은 값이 이만큼(초) 이어짐. 정상인 센서는 늘 조금씩 흔들린다.
+RAILS = (0, 4090)
+STUCK_S = 60
 
 # 범위 규칙: 30초 평균이 기준선에서 이보다 많이 변한 상태가 15초 이어지면 "평소와 다름"으로 본다.
 # 평소 회차에서 본 가장 큰 변화의 약 1.15배다(docs/experiments.md의 Phase 5). 경보가 아니라 확인하라는 표시에만 쓴다.
@@ -61,7 +74,7 @@ def fire_alarm(data, thresholds=THRESHOLDS, min_sensors=1):
 class LiveRule:
     """노드 하나의 값을 하나씩 받아, 기준선을 재고 규칙 경보를 판단한다.
 
-    fire: 센서 두 개 이상이 기준을 넘음. gas: 가스가 많은 채로 줄지 않고 이어짐.
+    fire: 연기와 함께 온도나 불꽃이 기준을 넘음. gas: 가스가 많은 채로 줄지 않고 이어짐.
     """
 
     COLUMNS = ["temp", "hum", "smoke_raw", "gas_raw", "flame"]
@@ -77,6 +90,7 @@ class LiveRule:
         self.baseline = None
         self.gas_history = deque()  # 최근 30초의 (시각, 가스 값)
         self.last_gas_off = None  # 가스 조건을 마지막으로 만족하지 않은 시각
+        self.last_fire_off = None  # 화재 조건을 마지막으로 만족하지 않은 시각
 
     def update(self, message):
         """{"fire": True/False, "gas": True/False}를 돌려준다. 기준선을 재는 중이거나 버린 메시지면 None이다."""
@@ -105,17 +119,33 @@ class LiveRule:
             self.baseline = np.mean(self.calibration, axis=0)
 
         rise = dict(zip(self.COLUMNS, values - self.baseline))
-        fire = sum(rise[name] >= limit for name, limit in THRESHOLDS.items()) >= 2
-        return {"fire": bool(fire), "gas": self.judge_gas(t, rise["gas_raw"])}
+        self.adapt(values, message)
+        return {"fire": self.judge_fire(t, rise), "gas": self.judge_gas(t, rise["gas_raw"], rise["smoke_raw"])}
 
-    def judge_gas(self, t, gas_rise):
+    def adapt(self, values, message):
+        """평소 범위 안에 있는 센서만 기준선을 지금 값 쪽으로 아주 조금 옮긴다."""
+        for i, name in enumerate(self.COLUMNS[:-1]):
+            if abs(values[i] - self.baseline[i]) <= USUAL_CHANGE[name]:
+                self.baseline[i] += (values[i] - self.baseline[i]) / ADAPT_S
+
+    def judge_fire(self, t, rise):
+        """화재 조건이 FIRE_HOLD_S초 이어졌는지 판단한다."""
+        smoke = rise["smoke_raw"]
+        hot = rise["temp"] >= THRESHOLDS["temp"] or rise["flame"] >= THRESHOLDS["flame"]
+        burning = (smoke >= THRESHOLDS["smoke_raw"] and hot) or smoke >= HEAVY_SMOKE
+        if not burning or self.last_fire_off is None:
+            self.last_fire_off = t
+        return bool(t - self.last_fire_off >= FIRE_HOLD_S)
+
+    def judge_gas(self, t, gas_rise, smoke_rise):
         """가스가 많은 채로 줄지 않는 상태가 GAS_HOLD_S초 이어졌는지 판단한다."""
         # 맨 앞에 30초 전(값이 빠졌다면 그 직전)의 값이 오도록 오래된 값을 버린다.
         while len(self.gas_history) > 1 and self.gas_history[1][0] <= t - GAS_LOOKBACK_S:
             self.gas_history.popleft()
         past_rise = self.gas_history[0][1] - self.baseline[self.COLUMNS.index("gas_raw")]
 
-        staying = gas_rise >= THRESHOLDS["gas_raw"] and gas_rise >= GAS_KEEP * past_rise
+        broken = self.gas_history[-1][1] >= RAILS[1]
+        staying = gas_rise >= GAS_LEVEL and gas_rise >= GAS_KEEP * past_rise and gas_rise > smoke_rise and not broken
         if not staying or self.last_gas_off is None:
             self.last_gas_off = t
         return bool(t - self.last_gas_off >= GAS_HOLD_S)
@@ -126,10 +156,15 @@ class RangeWatch:
 
     def __init__(self):
         self.recent = deque()  # 최근 30초의 (시각, 값)
+        self.changed = {}  # 센서 -> (값이 마지막으로 바뀐 시각, 그 값)
         self.last_usual = None  # 모든 센서가 마지막으로 평소 범위에 있던 시각
 
     def update(self, t, message, baseline):
-        """평소와 다른 센서와 방향을 돌려준다. 예: {"gas_raw": "low"}. 평소와 같으면 빈 사전이다."""
+        """평소와 다른 센서와 방향을 돌려준다. 예: {"gas_raw": "low"}. 평소와 같으면 빈 사전이다.
+
+        방향은 high, low이고, 센서가 고장 난 것으로 보이면 fault다.
+        """
+        faults = self.find_faults(t, message)
         self.recent.append((t, [message[name] for name in USUAL_CHANGE]))
         while self.recent[0][0] <= t - RANGE_WINDOW_S:
             self.recent.popleft()
@@ -146,4 +181,16 @@ class RangeWatch:
             self.last_usual = t - 1
         if not unusual:
             self.last_usual = t
-        return unusual if t - self.last_usual >= RANGE_HOLD_S else {}
+        return {**(unusual if t - self.last_usual >= RANGE_HOLD_S else {}), **faults}
+
+    def find_faults(self, t, message):
+        """값이 끝에 붙어 있거나 멈춘 ADC 센서를 찾는다."""
+        faults = {}
+        for name in ("smoke_raw", "gas_raw"):
+            value = message[name]
+            if name not in self.changed or self.changed[name][1] != value:
+                self.changed[name] = (t, value)
+            at_rail = value <= RAILS[0] or value >= RAILS[1]
+            if t - self.changed[name][0] >= STUCK_S or (at_rail and t - self.changed[name][0] >= RANGE_HOLD_S):
+                faults[name] = "fault"
+        return faults

@@ -14,7 +14,7 @@ from baseline import LiveRule, RangeWatch
 from broker import close, connect, send_status
 
 NAME = "safety"  # status/safety로 상태를 알린다
-SILENT_S = 10  # 값이 이만큼(실제 시간) 오지 않으면 센서가 끊긴 것으로 본다. 정상일 때 가장 길게 빈 간격은 4초였다
+SILENT_S = 10  # 값이 이만큼(초) 오지 않으면 센서가 끊긴 것으로 본다. 다시 오면 곧바로 연결된 것으로 바꾼다
 
 
 class SafetyNet:
@@ -86,13 +86,18 @@ def main():
     parser = argparse.ArgumentParser(description="AI 없이 규칙 경보와 센서 끊김을 지켜본다.")
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=1883)
+    parser.add_argument("--speed", type=float, default=1, help="publisher.py의 --speed와 같은 값을 준다")
     args = parser.parse_args()
     net = SafetyNet()
+
+    def clock():
+        """센서값을 10배 빠르게 보내면 이 시계도 10배 빠르게 간다."""
+        return time.monotonic() * args.speed
 
     def on_message(client, userdata, mqtt_message):
         try:
             message = json.loads(mqtt_message.payload)
-            connected, changed = net.update(message, time.monotonic())
+            connected, changed = net.update(message, clock())
         except (ValueError, KeyError, TypeError) as error:
             print(f"형식이 잘못된 메시지를 건너뜁니다: {mqtt_message.topic} ({error!r})", flush=True)
             return
@@ -114,7 +119,7 @@ def main():
             # 바뀌지 않아도 매초 다시 보낸다. 브로커가 다시 시작되거나 늦게 접속한 쪽도 경보를 알 수 있다.
             for zone in net.judged_zones():
                 send_alarm(client, zone, net.zone_alarm(zone), net.zone_unusual(zone))
-            for node in net.find_silent(time.monotonic()):
+            for node in net.find_silent(clock()):
                 send_status(client, node, "offline")
                 print(f"{node}: {SILENT_S}초 동안 값이 없음. 센서를 확인하세요.", flush=True)
     except KeyboardInterrupt:

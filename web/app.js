@@ -11,10 +11,10 @@ const LEVELS = {  // 색만으로 구분하지 않도록 기호와 글자를 함
 };
 const LABELS = {
   normal: "이상 없음", fire: "화재 의심", gas_leak: "가스 누출 의심", cooking_smoke: "조리 연기",
-  steam: "스팀", alcohol: "알코올", heat: "난방 열기", unknown: "AI 판단 없음",
+  steam: "스팀", other: "평소와 다름", alcohol: "알코올", heat: "난방 열기", unknown: "AI 판단 없음",
 };
 const SENSORS = { temp: "온도", hum: "습도", smoke_raw: "연기", gas_raw: "가스" };
-const DIRECTIONS = { high: "높음", low: "낮음" };
+const DIRECTIONS = { high: "높음", low: "낮음", fault: "고장 의심" };
 const PROGRAMS = { inference: "AI 추론", safety: "안전망", guide: "경로 안내" };
 
 const byId = (id) => document.getElementById(id);
@@ -22,6 +22,7 @@ const isExit = (place) => plan.exits.includes(place);
 const placeName = (place) => isExit(place) ? plan.names[place] : place;
 const fullName = (zone) => `${zone} ${plan.names[zone]}`;
 const isTrapped = (zone) => zone.route_known && !zone.route;
+const ADVICE = { stay: "문을 닫고 구조를 기다리세요", escape: "연기를 피해 몸을 낮추고 빨리 나가세요" };
 const position = (place) => {
   const [column, row] = plan.positions[place];
   return [MARGIN.x + column * CELL.width, MARGIN.y + row * CELL.height];
@@ -44,7 +45,7 @@ function html(tag, text, className) {
 
 function routeText(zone) {
   if (!zone.route_known) return "안내 없음";
-  return zone.route ? zone.route.map(placeName).join(" → ") : "갈 수 있는 길이 없음";
+  return zone.route ? zone.route.map(placeName).join(" → ") : ADVICE.stay;
 }
 
 // 평소와 다른 센서의 목록. 예: ["온도 낮음", "습도 낮음"]
@@ -56,6 +57,7 @@ const showsUnusual = (zone) => ["check", "caution", "unknown"].includes(zone.lev
 function detailText(zone) {
   if (zone.sensor_lost) return "센서 끊김";
   if (zone.alarms.length) return "경보: " + zone.alarms.join(", ");
+  if (zone.blocked) return "사람이 확인할 때까지 통과 금지";
   if (showsUnusual(zone)) return `${unusualList(zone).join(", ")} · AI: ${LABELS[zone.label] ?? "값 없음"}`;
   return zone.label ? LABELS[zone.label] : "위험도 값 없음";
 }
@@ -63,6 +65,7 @@ function detailText(zone) {
 // 평면도의 작은 상자에 들어갈 짧은 설명. 자세한 경보 이름은 표에 있다.
 function shortText(zone) {
   if (zone.alarms.length && !zone.sensor_lost) return `경보 ${zone.alarms.length}개`;
+  if (zone.blocked && !zone.sensor_lost) return "통과 금지";
   if (showsUnusual(zone)) {
     const [first, ...others] = unusualList(zone);
     return others.length ? `${first} 외 ${others.length}` : first;
@@ -80,7 +83,7 @@ function drawZone(name, zone) {
     svg("text", { class: "band-text", x, y: top + 25 }, LEVELS[zone.level]),
     svg("text", { class: "name", x, y: top + 60 }, fullName(name)),
     svg("text", { class: "risk", x, y: top + 97 }, zone.risk === null ? "–" : zone.risk),
-    svg("text", { class: "small", x, y: top + 128 }, isTrapped(zone) ? "✕ 나갈 길 없음" : shortText(zone)),
+    svg("text", { class: "small", x, y: top + 128 }, isTrapped(zone) ? "✕ 문 닫고 대기" : shortText(zone)),
   );
   return group;
 }
@@ -120,9 +123,12 @@ function drawMap(state) {
 
 function drawTable(state) {
   byId("rows").replaceChildren(...Object.entries(state.zones).map(([name, zone]) => {
-    const row = html("tr"), status = html("td", LEVELS[zone.level]);
+    const row = html("tr"), status = html("td");
+    status.append(html("span", LEVELS[zone.level], "level"));
     if (zone.level !== "safe") status.append(html("small", detailText(zone)));
-    row.append(html("td", fullName(name)), status, html("td", routeText(zone)));
+    const route = html("td", routeText(zone));
+    if (zone.advice === "escape") route.append(html("small", ADVICE.escape));
+    row.append(html("td", fullName(name)), status, route);
     return row;
   }));
 }
@@ -139,7 +145,9 @@ function writeChanges(state) {
     for (const [name, zone] of Object.entries(state.zones)) {
       const old = previous.zones[name];
       if (old.level !== zone.level) addLog(`${name}: ${LEVELS[zone.level]} (${detailText(zone)})`);
-      if (routeText(old) !== routeText(zone)) addLog(`${name}의 대피 경로: ${routeText(zone)}`);
+      if (routeText(old) !== routeText(zone) || old.advice !== zone.advice) {
+        addLog(`${name}의 대피 경로: ${routeText(zone)}${zone.advice === "escape" ? " · " + ADVICE.escape : ""}`);
+      }
     }
     for (const [name, now] of Object.entries(state.programs)) {
       if (previous.programs[name] !== now) addLog(`${PROGRAMS[name]} ${now === "online" ? "켜짐" : "꺼짐"}`);
@@ -165,7 +173,9 @@ async function refresh() {
     byId("programs").textContent = Object.keys(PROGRAMS)
       .map((name) => `${PROGRAMS[name]}: ${state.programs[name] === "online" ? "켜짐" : "꺼짐"}`).join("  ·  ");
     const trapped = Object.keys(state.zones).filter((name) => isTrapped(state.zones[name])).map(fullName);
+    byId("reset").hidden = !Object.values(state.zones).some((zone) => zone.blocked);
     showWarning([
+      state.evacuate ? "▲ 전체 대피: 화재나 가스 누출 경보가 울렸습니다" : "",
       trapped.length ? `▲ 나갈 길이 없는 구역: ${trapped.join(", ")}` : "",
       stopped.length ? `▲ 멈춘 프로그램: ${stopped.join(", ")}` : "",
     ].filter(Boolean).join("   "));
@@ -174,6 +184,12 @@ async function refresh() {
   }
   setTimeout(refresh, 500);
 }
+
+byId("reset").addEventListener("click", async () => {
+  if (!confirm("현장이 안전한 것을 사람이 직접 확인했나요? 막아 둔 구역을 다시 엽니다.")) return;
+  const response = await fetch("/reset", { method: "POST", headers: { "X-Reset": "1" } }).catch(() => null);
+  addLog(response?.ok ? "현장 확인: 막은 구역을 다시 엶 (경보가 남은 구역은 계속 막힘)" : "초기화 요청이 실패함");
+});
 
 for (const [level, text] of Object.entries(LEVELS)) {
   const item = html("li");

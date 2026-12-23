@@ -84,20 +84,29 @@ class Board:
 
         route, route_seen = self.routes.get(zone, ({}, None))
         route_fresh = route_seen is not None and now - route_seen <= STALE_S
+        blocked = route_fresh and route.get("blocked", False)
+        if blocked and level in ("safe", "check"):
+            level = "caution"  # 경보는 멈췄지만 사람이 확인할 때까지 지나가면 안 된다
         return {"level": level, "alarms": alarms, "unusual": unusual, "sensor_lost": lost,
                 "risk": risk["risk"] if fresh else None,
                 "label": risk["label"] if fresh else None,
-                "route_known": route_fresh,
+                "route_known": route_fresh, "blocked": blocked,
+                "advice": route.get("advice", "go") if route_fresh else None,
                 "route": route["route"] if route_fresh else None}
+
+    def evacuating(self, now):
+        """건물 전체에 대피하라고 알려야 하는지."""
+        return any(message.get("evacuate") and now - seen <= STALE_S for message, seen in self.routes.values())
 
     def view(self, now):
         return {"zones": {zone: self.zone_view(zone, now) for zone in ZONES},
                 "programs": {name: self.states.get(name, "offline") for name in PROGRAMS},
+                "evacuate": self.evacuating(now),
                 "edges": [list(edge) for edge in EDGES],
                 "names": {**EXITS, **ZONE_NAMES}, "exits": list(EXITS), "positions": POSITIONS}
 
 
-def make_handler(board):
+def make_handler(board, on_reset=lambda: None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path == "/state":
@@ -114,6 +123,16 @@ def make_handler(board):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def do_POST(self):
+            # 다른 웹사이트가 몰래 누르지 못하도록, 우리 화면만 붙일 수 있는 머리말과 주소를 확인한다.
+            host = self.headers.get("Host", "").split(":")[0]
+            if self.path != "/reset" or self.headers.get("X-Reset") != "1" or host not in ("127.0.0.1", "localhost"):
+                self.send_error(403)
+                return
+            on_reset()
+            self.send_response(204)
+            self.end_headers()
 
         def log_message(self, *args):
             pass  # 0.5초마다 오는 요청을 화면에 찍지 않는다
@@ -136,9 +155,12 @@ def main():
         except (ValueError, KeyError, TypeError) as error:
             print(f"형식이 잘못된 메시지를 건너뜁니다: {mqtt_message.topic} ({error!r})", flush=True)
 
+    def on_reset():
+        client.publish("control/reset", json.dumps({"ts": round(time.time(), 1)}), qos=1)
+
     try:
         # 127.0.0.1: 이 컴퓨터에서만 볼 수 있다.
-        server = ThreadingHTTPServer(("127.0.0.1", args.web_port), make_handler(board))
+        server = ThreadingHTTPServer(("127.0.0.1", args.web_port), make_handler(board, on_reset))
     except OSError as error:
         raise SystemExit(f"{args.web_port}번 포트를 쓸 수 없습니다. --web-port로 바꿔 보세요. ({error})")
     client = connect(args.host, args.port, topic=["risk/+", "alarm/+", "status/+", "route/+"],

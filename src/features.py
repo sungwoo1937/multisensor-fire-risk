@@ -11,6 +11,7 @@ from baseline import CALIBRATION_S, rise_from_baseline
 from dataset import load_runs
 
 WINDOW_S = 30  # 윈도우 길이(초)
+MIN_ROWS = 10  # 통신이 끊겨 윈도우에 값이 이보다 적으면 판단하지 않는다
 SENSORS = ["temp", "hum", "smoke_raw", "gas_raw"]
 
 # 1초에 이보다 많이 오르면 "오르는 중"으로 본다. 평소의 노이즈나 드리프트로는 넘지 않는 값이다.
@@ -80,6 +81,8 @@ def make_windows(data, step=1, cut_low=True):
             # 마지막 시각에서 30초 안에 있는 행만 고른다. 미래의 값은 쓰지 않는다.
             begin = np.searchsorted(t, t[end] - WINDOW_S, side="right")
             window = slice(begin, end + 1)
+            if end + 1 - begin < MIN_ROWS:
+                continue
             row = {"run_id": run_id, "node": node, "zone": node[0],
                    "ts": ts[end], "label": label[end],
                    "recovery": t[end] > event_end}

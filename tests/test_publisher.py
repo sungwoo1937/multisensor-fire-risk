@@ -18,7 +18,6 @@ class FakeClient:
 
 def publish_fire():
     run = make_run("live", "fire", zone="B", seed=1, before=5, stimulus=5, recovery=5)
-    run["event_zone"] = run["zone"] == "B"
     client = FakeClient()
     publish_run(client, run, speed=10000)
     return run, client.sent

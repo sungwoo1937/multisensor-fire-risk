@@ -1,6 +1,6 @@
 """센서값을 MQTT로 받아 1초마다 판단하고, 구역별 위험도를 risk/<zone>으로 보낸다.
 
-먼저 train_varied.py로 모델을 만들어야 한다.
+먼저 train_building.py로 모델을 만들어야 한다.
 """
 
 import argparse
@@ -15,13 +15,14 @@ from alarm import HOLD_S
 from baseline import CALIBRATION_S, LiveRule
 from broker import close, connect
 from evaluate import DANGER
-from features import FEATURES, SENSORS, WINDOW_S, window_features
-from train_varied import VARIED_MODEL_PATH
+from features import FEATURES, MIN_ROWS, SENSORS, WINDOW_S, window_features
+from train_building import BUILDING_MODEL_PATH
 
 COLUMNS = SENSORS + ["flame"]
 NAME = "inference"  # status/inference로 상태를 알린다
+GAS_ANSWER_S = 60  # AI가 가스 누출이라고 이만큼(초) 계속 답하면 경보. 알코올은 이보다 빨리 끝난다
+CLEARING = {"smoke_slope": -0.3, "temp_mean": 3}  # 연기가 1초에 이보다 빨리 줄고 덥지 않으면 연기가 빠지는 중
 ALARM_RISK = 90  # 경보가 울리면 위험도를 적어도 이만큼으로 올린다
-MIN_ROWS = 10  # 윈도우에 값이 이보다 적으면 AI가 판단하지 않는다
 
 
 def ask_trees(model, features):
@@ -44,6 +45,9 @@ class NodeMonitor:
     def reset(self):
         self.recent = deque()  # 최근 30초의 (시각, 값)
         self.last_not_fire = None  # AI가 마지막으로 화재가 아니라고 답한 시각
+        self.last_not_gas = None  # AI가 마지막으로 가스 누출이 아니라고 답한 시각
+        self.fire_on = False  # AI의 화재 경보가 울리는 중인지
+        self.clearing = False  # 연기가 빠지는 중인지
         self.ai_error = None  # AI가 판단에 실패했다면 그 이유
 
     def update(self, message):
@@ -74,20 +78,28 @@ class NodeMonitor:
             except Exception as error:  # AI가 어떤 이유로 실패해도 규칙 경보는 계속되어야 한다
                 self.ai_error = repr(error)
         if label == "unknown":
-            self.last_not_fire = t  # AI의 답이 없는 시간은 15초에 넣지 않는다
+            self.last_not_fire = self.last_not_gas = t  # AI의 답이 없는 시간은 넣지 않는다
             if not (rule_alarm or gas_alarm):
                 return None  # AI도 규칙도 말할 것이 없으면 "안전"이라고 하지 않고 아무것도 보내지 않는다
         else:
             if self.last_not_fire is None:
-                self.last_not_fire = t - 1
-            if label != "fire":
+                self.last_not_fire = self.last_not_gas = t - 1
+            # 새로 난 불은 연기가 늘면서 시작한다. 연기가 빠지는 중이면 새 화재 경보를 시작하지 않는다.
+            if label != "fire" or (self.clearing and not self.fire_on):
                 self.last_not_fire = t
-            ai_alarm = t - self.last_not_fire >= HOLD_S
+            if label != "gas_leak":
+                self.last_not_gas = t
+            self.fire_on = t - self.last_not_fire >= HOLD_S
+            ai_alarm = self.fire_on or t - self.last_not_gas >= GAS_ANSWER_S
 
         if rule_alarm or gas_alarm or ai_alarm:
             risk = max(risk, ALARM_RISK)
         return {"risk": round(risk), "label": label, "confidence": round(confidence, 2),
                 "rule_alarm": rule_alarm, "gas_alarm": gas_alarm, "ai_alarm": bool(ai_alarm)}
+
+    def ask(self, features):
+        """특징을 모델에 넣어 상황별 확률을 구한다."""
+        return ask_trees(self.model, features)
 
     def ask_model(self):
         """최근 30초의 특징을 모델에 넣어 (상황, 확신도, 위험도)를 구한다."""
@@ -95,8 +107,10 @@ class NodeMonitor:
         window = np.array([values for _, values in self.recent])
         rise = window[:, :len(SENSORS)] - self.rule.baseline[:len(SENSORS)]
         features = window_features(ts, rise, flame=window[:, -1])
+        self.clearing = (features["smoke_raw_slope"] < CLEARING["smoke_slope"]
+                         and features["temp_mean"] < CLEARING["temp_mean"] and not features["flame_max"])
 
-        chances = dict(zip(self.model.classes_, ask_trees(self.model, features)))
+        chances = dict(zip(self.model.classes_, self.ask(features)))
         label = max(chances, key=chances.get)
         return label, chances[label], 100 * sum(chances[name] for name in DANGER)
 
@@ -107,9 +121,9 @@ def main():
     parser.add_argument("--port", type=int, default=1883)
     args = parser.parse_args()
 
-    if not VARIED_MODEL_PATH.exists():
-        raise SystemExit("모델이 없습니다. 먼저 python src/train_varied.py를 실행하세요.")
-    model = joblib.load(VARIED_MODEL_PATH)
+    if not BUILDING_MODEL_PATH.exists():
+        raise SystemExit("모델이 없습니다. 먼저 python src/train_building.py를 실행하세요.")
+    model = joblib.load(BUILDING_MODEL_PATH)
 
     monitors = {}  # 노드 이름 -> NodeMonitor
     shown = {}  # 구역 -> 마지막으로 화면에 보여 준 상태
