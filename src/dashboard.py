@@ -27,6 +27,19 @@ DANGER_RISK = 90  # 위험도가 이 이상이거나 경보가 울리면 위험
 PROGRAMS = ["inference", "safety", "guide"]
 
 
+def need_rescue(message, evacuate):
+    """구조하러 가야 하는 사람 수를 구역별로 센다.
+
+    쓰러졌거나, 대피 중에 나가지 못하고 기다리는 사람이다. 재생이 끝났을 때 아직 안에 있는 사람도 모두 센다.
+    """
+    counts = {}
+    for person in message["people"]:
+        inside = person["state"] != "out" if message["done"] else person["state"] == "stay"
+        if person["state"] == "down" or (evacuate and inside):
+            counts[person["place"]] = counts.get(person["place"], 0) + 1
+    return counts
+
+
 class Board:
     """마지막으로 받은 메시지들을 기억하고, 화면에 보여 줄 상태를 만든다."""
 
@@ -104,7 +117,9 @@ class Board:
     def people_view(self, now):
         """데모의 사람들. 재생이 끝난 뒤에는 마지막 모습을 남겨 두고, 도중에 끊기면 지운다."""
         message, seen = self.people
-        return message if seen is not None and (message["done"] or now - seen <= STALE_S) else None
+        if seen is None or not (message["done"] or now - seen <= STALE_S):
+            return None
+        return {**message, "rescue": need_rescue(message, self.evacuating(now))}
 
     def view(self, now):
         return {"zones": {zone: self.zone_view(zone, now) for zone in ZONES},

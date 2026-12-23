@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from dashboard import STALE_S, Board, make_handler
+from dashboard import STALE_S, Board, make_handler, need_rescue
 from floor_plan import ZONES
 
 
@@ -135,3 +135,13 @@ def test_blocked_zone_tells_if_evacuating(evacuate):
     board.on_message("route/A", {"ts": time.time(), "route": ["A", "exit1"], "blocked": True, "evacuate": evacuate}, now=0)
     view = board.zone_view("A", now=0)
     assert view["blocked"] and view["evacuate"] is evacuate and view["level"] == "caution"
+
+
+def test_people_who_cannot_leave_need_rescue():
+    def person(place, state):
+        return {"place": place, "going": None, "ratio": 0, "state": state}
+
+    people = [person("H", "stay"), person("H", "down"), person("C", "moving"), person("D", "out"), person("E", "before")]
+    assert need_rescue({"people": people, "done": False}, evacuate=True) == {"H": 2}
+    assert need_rescue({"people": people, "done": True}, evacuate=True) == {"H": 2, "C": 1, "E": 1}
+    assert need_rescue({"people": people, "done": True}, evacuate=False) == {"H": 1}  # 대피 상황이 아니면 쓰러진 사람만
