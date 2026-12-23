@@ -46,6 +46,7 @@ python src/evaluate.py    # 임계값 규칙의 오경보와 감지 지연 측�
 python src/features.py    # 30초 윈도우의 특징을 뽑아 상황별로 비교
 python src/train.py       # 랜덤 포레스트를 학습하고 models/에 저장
 python src/train_varied.py   # 조건을 다양하게 섞은 데이터로 다시 학습
+python src/evaluate_gas.py # 가스 누출 규칙의 성적
 python src/alarm.py       # 경보를 몇 초 이어질 때 울릴지 비교
 python src/compare.py     # 규칙과 AI 비교 (1분쯤 걸림)
 python -m pytest          # 테스트
