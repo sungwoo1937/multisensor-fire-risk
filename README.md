@@ -63,7 +63,7 @@ jupyter notebook notebooks/01_eda.ipynb   # 데이터 살펴보기 노트북 열
 python src/demo.py --situation fire --zone A
 ```
 
-`--situation alcohol`로 바꾸면 오경보 상황에서 안내가 바뀌지 않는 것을 볼 수 있습니다. `--zone D`로 바꾸면 막다른 방인 H의 나갈 길이 없어집니다. 모델이 없다면 먼저 `python src/train_varied.py`를 실행합니다.
+`--situation alcohol`로 바꾸면 오경보 상황에서 안내가 바뀌지 않는 것을 볼 수 있습니다. `--situation sensor_fault`로 바꾸면 AI가 놓치는 가스 센서 고장을 "확인 필요"로 표시하는 것을 볼 수 있습니다. `--zone D`로 바꾸면 막다른 방인 H의 나갈 길이 없어집니다. 모델이 없다면 먼저 `python src/train_varied.py`를 실행합니다.
 
 ### 평면도
 
@@ -112,7 +112,7 @@ docker stop fire-mqtt
 
 ## 진행 상황
 
-가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 실시간 파이프라인(Phase 6)도 마쳤고, 대피 경로(Phase 7)와 대시보드(Phase 8)까지 만들었습니다. 이상 탐지(Phase 5)는 시험해 보니 단순한 범위 규칙보다 못해서 쓰지 않기로 했습니다.
+가상 센서 시뮬레이터(Phase 1), 데이터 살펴보기(Phase 2), 임계값 규칙(Phase 3), 랜덤 포레스트(Phase 4)를 마쳤고, 실시간 파이프라인(Phase 6)도 마쳤고, 대피 경로(Phase 7)와 대시보드(Phase 8)까지 만들었습니다. 이상 탐지(Phase 5)는 시험해 보니 단순한 범위 규칙보다 못해서 쓰지 않기로 했고, 대신 범위 규칙을 대시보드의 "확인 필요" 표시로 넣었습니다.
 학습과 비교에 쓰는 데이터는 구역 4개(A~D)로 만들고, 실시간 데모는 평면도의 10개 구역을 모두 씁니다.
 시뮬레이터는 평소(`normal`), 화재(`fire`), 가스 누출(`gas_leak`), 오경보 상황(`cooking_smoke`, `steam`, `alcohol`, `heat`) 데이터를 만듭니다.
 데이터 형식은 [data/README.md](data/README.md), 실험 기록은 [docs/experiments.md](docs/experiments.md)에 있습니다.
