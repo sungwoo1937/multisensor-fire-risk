@@ -43,22 +43,40 @@ def first_alarms(messages):
     return first
 
 
+def judge_alarms(first, run, truth, situation):
+    """(위험 시작부터 올바른 첫 경보까지 걸린 초, 그 전에 다른 곳에서 잘못 울렸는지)를 구한다.
+
+    올바른 경보는 불이나 누출이 시작된 뒤 그 구역에서 울렸거나, 이미 불이나 짙은 연기로 위험한 구역에서 울린 것이다.
+    이렇게 나누지 않으면 요리 연기에 잘못 울린 것이 화재를 빨리 찾은 것으로 계산된다.
+    """
+    kind = "gas_leak" if situation == "gas_leak" else "smolder" if situation == "smolder" else "fire"
+    event = next(event for event in truth.events if event.kind == kind)
+    right = [t for zone, t in first.items()
+             if t >= event.start and (zone == event.zone or truth.hazard[min(t, len(truth.hazard) - 1), ZONES.index(zone)])]
+    found = min(right, default=np.inf)
+    if situation == "gas_leak":
+        start = int(run.loc[run["label"] == "gas_leak", "ts"].min() - START_TS)
+    else:
+        start = int(np.argmax(truth.hazard.any(axis=1)))
+    return (found - start if right else None), min(first.values(), default=np.inf) < found
+
+
 def test_run(situation, zone, seed, model):
     """회차 하나를 규칙만, 규칙 + AI로 판단하고 사람을 대피시킨다."""
     fault = FAULTS[seed % len(FAULTS)]
     events = make_events(situation, zone, np.random.default_rng(seed), fault=fault)
     run, truth = make_building_run("test", events, seed=seed)
-    danger = truth.hazard.any(axis=1)
-    if situation == "gas_leak":
-        leak = run.loc[run["label"] == "gas_leak", "ts"].min() - START_TS
-    start = int(np.argmax(danger)) if danger.any() else int(leak) if situation == "gas_leak" else None
+    start = int(np.argmax(truth.hazard.any(axis=1)))  # 화재가 있는 회차에서만 쓴다
 
     row = {"situation": situation, "burned": int(truth.burning.any(axis=0).sum()), "smoke": truth.air[:, :, SMOKE].max()}
     people = []
     for name, ai_works in [("규칙만", False), ("규칙 + AI", True)]:
         messages = replay(run, model, ai_works)
         first = first_alarms(messages)
-        row[name] = min(first.values()) - start if first and start is not None else (0 if first else None)
+        if situation in SAFE:
+            row[name] = 0 if first else None  # 울렸는지만 센다
+        else:
+            row[name], row[f"{name} 먼저"] = judge_alarms(first, run, truth, situation)
         if situation not in FIRES:
             continue
         for signs, guide in [("고정 유도등", FixedSigns()), ("바뀌는 안내", Guide())]:
@@ -94,13 +112,13 @@ def main():
                                  for i, situation in enumerate(jobs))
     rows = pd.DataFrame([row for row, _ in results])
 
-    print("위험한 상황: 위험이 시작된 뒤 건물에서 첫 경보가 울릴 때까지(초)")
+    print("위험한 상황: 위험이 시작된 뒤 건물에서 올바른 첫 경보가 울릴 때까지(초)")
     danger = rows[~rows["situation"].isin(SAFE)]
     for name in ("규칙만", "규칙 + AI"):
         delay = danger.groupby("situation")[name]
         print(f"\n[{name}]")
         print(pd.DataFrame({"회차": delay.size(), "놓침": delay.size() - delay.count(), "중앙값": delay.median(),
-                            "최대": delay.max()}).to_string())
+                            "최대": delay.max(), "그 전에 잘못 울림": danger.groupby("situation")[f"{name} 먼저"].sum()}).to_string())
 
     print("\n안전한 상황: 한 번이라도 울린 회차 수")
     safe = rows[rows["situation"].isin(SAFE)].groupby("situation")[["규칙만", "규칙 + AI"]]

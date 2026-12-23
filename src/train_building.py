@@ -18,8 +18,8 @@ RUNS = {"normal": 40, "fire": 80, "fire_cooking": 20, "smolder": 40, "gas_leak":
 OTHER = ["cold_air", "gas_heater", "sensor_fault"]  # 화재도 가스 누출도 아닌 드문 일은 "other" 하나로 묶는다
 
 
-def make_training_run(situation, seed):
-    """조건을 무작위로 섞은 회차 하나를 만들어 윈도우로 자른다."""
+def make_training_rows(situation, seed):
+    """조건을 무작위로 섞은 회차 하나에서 학습에 쓸 구역의 센서값을 고른다."""
     rng = np.random.default_rng(seed)
     zone = str(rng.choice(ZONES))
     events = make_events(situation, zone, rng, start=int(rng.integers(90, 300)))
@@ -33,15 +33,25 @@ def make_training_run(situation, seed):
     busy = set(run[run["label"] != "normal"]["zone"]) | {event.zone for event in events}
     quiet = [z for z in ZONES if z not in busy]
     keep = busy | set(rng.permutation(quiet)[:2])
-    windows = make_windows(run[run["zone"].isin(keep)], STEP_S)
+    return run[run["zone"].isin(keep)]
+
+
+def make_training_run(situation, seed):
+    """학습용 회차 하나를 윈도우로 자른다."""
+    windows = make_windows(make_training_rows(situation, seed), STEP_S)
     windows["label"] = windows["label"].replace(OTHER, "other")
     windows["recovery"] = False  # 정답이 실제 연기와 가스 농도로 정해지므로 회복 구간을 따로 뺄 필요가 없다
     return windows
 
 
+def training_jobs(first_seed=FIRST_SEED):
+    """학습용 회차의 (상황, 시드) 목록."""
+    situations = [situation for situation in LIVE_SITUATIONS for _ in range(RUNS.get(situation, 25))]
+    return [(situation, first_seed + i) for i, situation in enumerate(situations)]
+
+
 def make_training_windows(first_seed=FIRST_SEED):
-    jobs = [situation for situation in LIVE_SITUATIONS for _ in range(RUNS.get(situation, 25))]
-    tables = Parallel(n_jobs=6)(delayed(make_training_run)(s, first_seed + i) for i, s in enumerate(jobs))
+    tables = Parallel(n_jobs=6)(delayed(make_training_run)(*job) for job in training_jobs(first_seed))
     return pd.concat(tables, ignore_index=True)
 
 
