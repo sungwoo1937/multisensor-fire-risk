@@ -1,4 +1,4 @@
-"""임계값 규칙과 랜덤 포레스트 두 가지를 같은 회차로 비교한다.
+"""임계값 규칙과 랜덤 포레스트를 같은 회차로 비교한다.
 
 먼저 simulator.py, train.py, train_varied.py를 차례로 실행해야 한다.
 """
@@ -10,16 +10,16 @@ import pandas as pd
 from joblib import Parallel, delayed
 from sklearn.metrics import f1_score
 
+from alarm import HOLD_S, hold_alarm
 from baseline import THRESHOLDS, fire_alarm
-from dataset import load_runs, split_runs
+from dataset import load_runs, make_hard_runs, split_runs
 from evaluate import evaluate
 from features import FEATURES, SENSORS, WINDOW_S, make_windows, window_features
-from simulator import BASELINE, RISE, STRENGTH_RANGE, make_run
+from simulator import RISE
 from train import MODEL_PATH
 from train_varied import VARIED_MODEL_PATH
 
-RUNS_PER_CONDITION = 10  # 어려운 조건마다 상황별로 만들 회차 수
-FIRST_SEED = 5000  # 학습 데이터(시드 1~140, 3000~3209)와 겹치지 않게 한다
+TEST_SEED = 11000  # 학습용(1~140, 3000~3209), 선택용(7000~7069) 회차와 겹치지 않게 한다
 
 # 두 모델의 학습 범위를 모두 벗어난 조건들.
 # 다양한 데이터의 학습 범위는 노이즈 1~4배, 화재 120~480초, 강도 0.5~1.5다.
@@ -31,22 +31,8 @@ HARD_CONDITIONS = {
     "셋 모두": {"noise_scale": 5, "fire_seconds": 720, "strength_range": (0.4, 1.6)},
 }
 
-METHOD_NAMES = {"rule": "임계값 규칙", "ai": "랜덤 포레스트", "ai_varied": "랜덤 포레스트(다양한 데이터)"}
-
-
-def make_hard_runs(noise_scale=1, fire_seconds=240, strength_range=STRENGTH_RANGE):
-    """어려운 조건의 새 회차들을 만든다."""
-    zones = [node[0] for node in BASELINE]
-    runs = []
-    for situation in RISE:
-        for i in range(RUNS_PER_CONDITION):
-            run = make_run(
-                f"{situation}_{i + 1:03d}", situation, zone=zones[i % len(zones)],
-                seed=FIRST_SEED + len(runs),
-                stimulus=fire_seconds if situation == "fire" else None,
-                noise_scale=noise_scale, strength_range=strength_range)
-            runs.append(run.assign(situation=situation))
-    return pd.concat(runs, ignore_index=True)
+METHOD_NAMES = {"rule": "임계값 규칙", "ai": "랜덤 포레스트", "ai_varied": "랜덤 포레스트(다양한 데이터)",
+                "ai_held": f"  + {HOLD_S}초 이어질 때만 경보"}
 
 
 def add_alarms(data, models):
@@ -54,6 +40,7 @@ def add_alarms(data, models):
     windows = make_windows(data, step=1)
     for name, model in models.items():
         windows[name] = model.predict(windows[FEATURES]) == "fire"
+    windows["ai_held"] = hold_alarm(windows, windows["ai_varied"], HOLD_S)
 
     rule = data[["run_id", "node", "ts", "situation"]].copy()
     rule["rule"] = fire_alarm(data, THRESHOLDS, min_sensors=2)
@@ -99,10 +86,10 @@ def main():
     _, test_data = split_runs(load_runs())
     datasets = {"기본 (테스트 회차)": test_data}
     for name, options in HARD_CONDITIONS.items():
-        datasets[name] = make_hard_runs(**options)
+        datasets[name] = make_hard_runs(TEST_SEED, **options)
 
-    # 윈도우가 많아서 조건 4개를 동시에 계산한다.
-    tables = Parallel(n_jobs=4)(delayed(compare)(data, models) for data in datasets.values())
+    # 윈도우가 많아서 조건들을 동시에 계산한다.
+    tables = Parallel(n_jobs=len(datasets))(delayed(compare)(data, models) for data in datasets.values())
 
     for (name, data), table in zip(datasets.items(), tables):
         runs = data["run_id"].nunique() // len(RISE)

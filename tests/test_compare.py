@@ -2,8 +2,8 @@
 
 import pandas as pd
 
-import compare
-from compare import make_hard_runs, score
+from compare import score
+from dataset import make_hard_runs
 from simulator import make_run
 
 
@@ -15,9 +15,8 @@ def test_noise_scale_makes_values_shake_more():
         assert noisy[name].diff(4).std() > 3 * quiet[name].diff(4).std()
 
 
-def test_slow_fire_only_changes_fire(monkeypatch):
-    monkeypatch.setattr(compare, "RUNS_PER_CONDITION", 1)
-    data = make_hard_runs(fire_seconds=480)
+def test_slow_fire_only_changes_fire():
+    data = make_hard_runs(first_seed=1, runs_per_situation=1, fire_seconds=480)
     seconds = data[data["label"] != "normal"].groupby("situation")["ts"].agg(lambda ts: ts.max() - ts.min())
     assert 470 < seconds["fire"] < 480
     assert 230 < seconds["heat"] < 240

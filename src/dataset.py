@@ -1,8 +1,8 @@
-"""저장된 회차를 읽고 학습용과 테스트용으로 나눈다."""
+"""저장된 회차를 읽어 나누고, 어려운 조건의 새 회차를 만든다."""
 
 import pandas as pd
 
-from simulator import RAW_DIR
+from simulator import BASELINE, RAW_DIR, RISE, STRENGTH_RANGE, make_run
 
 LAST_TRAIN_RUN = 14  # 상황마다 1~14번 회차는 학습용, 15~20번 회차는 테스트용
 
@@ -26,3 +26,19 @@ def split_runs(data):
     number = data["run_id"].str[-3:].astype(int)  # "fire_015" -> 15
     is_train = number <= LAST_TRAIN_RUN
     return data[is_train].reset_index(drop=True), data[~is_train].reset_index(drop=True)
+
+
+def make_hard_runs(first_seed, runs_per_situation=10,
+                   noise_scale=1, fire_seconds=240, strength_range=STRENGTH_RANGE):
+    """조건을 바꾼 새 회차들을 만든다. 용도마다 first_seed를 다르게 해서 회차가 겹치지 않게 한다."""
+    zones = [node[0] for node in BASELINE]
+    runs = []
+    for situation in RISE:
+        for i in range(runs_per_situation):
+            run = make_run(
+                f"{situation}_{i + 1:03d}", situation, zone=zones[i % len(zones)],
+                seed=first_seed + len(runs),
+                stimulus=fire_seconds if situation == "fire" else None,
+                noise_scale=noise_scale, strength_range=strength_range)
+            runs.append(run.assign(situation=situation))
+    return pd.concat(runs, ignore_index=True)
