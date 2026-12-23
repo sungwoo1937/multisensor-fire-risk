@@ -1,6 +1,6 @@
 """AI와 상관없이 따로 동작하는 안전망. 추론 서비스가 멈춰도 계속 돌아간다.
 
-- 규칙 경보를 판단해 alarm/<zone>으로 보낸다.
+- 규칙 경보(화재, 가스 누출)를 판단해 alarm/<zone>으로 보낸다.
 - 센서값이 오래 오지 않으면 status/<node>로 알린다.
 AI 모델을 쓰지 않으므로 모델 파일이 없거나 망가져도 켤 수 있다.
 """
@@ -22,7 +22,7 @@ class SafetyNet:
     def __init__(self):
         self.rules = {}  # 노드 -> LiveRule
         self.zones = {}  # 노드 -> 구역
-        self.alarms = {}  # 노드 -> 경보가 울리는지
+        self.alarms = {}  # 노드 -> LiveRule의 판단. 예: {"fire": True, "gas": False}
         self.last_seen = {}  # 노드 -> 마지막 값이 도착한 때
         self.offline = set()
 
@@ -45,8 +45,10 @@ class SafetyNet:
         return connected, self.zone_alarm(zone) != before
 
     def zone_alarm(self, zone):
-        """구역의 노드 중 하나라도 울리면 True다."""
-        return any(on for node, on in list(self.alarms.items()) if self.zones[node] == zone)
+        """구역에서 울리는 경보의 종류를 돌려준다. 예: ["fire", "gas"]. 없으면 빈 목록이다."""
+        kinds = {kind for node, alarm in list(self.alarms.items()) if self.zones[node] == zone
+                 for kind, on in alarm.items() if on}
+        return sorted(kinds)
 
     def judged_zones(self):
         """기준선을 다 재서 경보를 판단할 수 있는 구역들."""
@@ -60,8 +62,8 @@ class SafetyNet:
         return silent
 
 
-def send_alarm(client, zone, on):
-    message = json.dumps({"zone": zone, "ts": round(time.time(), 1), "alarm": on})
+def send_alarm(client, zone, kinds):
+    message = json.dumps({"zone": zone, "ts": round(time.time(), 1), "alarm": bool(kinds), "kinds": kinds})
     client.publish(f"alarm/{zone}", message, retain=True)
 
 
@@ -84,9 +86,10 @@ def main():
             send_status(client, node, "online")
             print(f"{node}: 연결됨", flush=True)
         if changed:
-            on = net.zone_alarm(zone)
-            send_alarm(client, zone, on)
-            print(f"{net.rules[node].t:4.0f}초  구역 {zone}: 규칙 경보 {'울림' if on else '꺼짐'}", flush=True)
+            kinds = net.zone_alarm(zone)
+            send_alarm(client, zone, kinds)
+            names = [{"fire": "화재", "gas": "가스 누출"}[kind] for kind in kinds]
+            print(f"{net.rules[node].t:4.0f}초  구역 {zone}: 규칙 경보 {', '.join(names) or '꺼짐'}", flush=True)
 
     client = connect(args.host, args.port, topic="sensors/+/+", on_message=on_message, name=NAME)
     print("규칙 경보와 센서 연결을 지켜봅니다. 멈추려면 Ctrl + C", flush=True)

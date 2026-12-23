@@ -41,7 +41,7 @@ class NodeMonitor:
     def update(self, message):
         """센서 메시지 하나를 받아 판단한 결과를 돌려준다. 아직 판단할 수 없으면 None이다."""
         previous_t = self.rule.t
-        rule_alarm = self.rule.update(message)
+        rule = self.rule.update(message)
         t = self.rule.t
         if t == previous_t:  # 규칙 쪽에서 버린 메시지
             return None
@@ -52,11 +52,11 @@ class NodeMonitor:
         while self.recent[0][0] <= t - WINDOW_S:
             self.recent.popleft()
 
-        if rule_alarm is None:  # 기준선을 재는 중
+        if rule is None:  # 기준선을 재는 중
             return None
-        return self.judge(t, rule_alarm)
+        return self.judge(t, rule["fire"], rule["gas"])
 
-    def judge(self, t, rule_alarm):
+    def judge(self, t, rule_alarm, gas_alarm):
         """규칙과 AI의 판단을 합쳐 위험도를 구한다. AI가 실패하면 규칙만으로 판단한다."""
         label, confidence, risk, ai_alarm = "unknown", 0.0, 0.0, False
         self.ai_error = None
@@ -67,7 +67,7 @@ class NodeMonitor:
                 self.ai_error = repr(error)
         if label == "unknown":
             self.last_not_fire = t  # AI의 답이 없는 시간은 15초에 넣지 않는다
-            if not rule_alarm:
+            if not (rule_alarm or gas_alarm):
                 return None  # AI도 규칙도 말할 것이 없으면 "안전"이라고 하지 않고 아무것도 보내지 않는다
         else:
             if self.last_not_fire is None:
@@ -76,10 +76,10 @@ class NodeMonitor:
                 self.last_not_fire = t
             ai_alarm = t - self.last_not_fire >= HOLD_S
 
-        if rule_alarm or ai_alarm:
+        if rule_alarm or gas_alarm or ai_alarm:
             risk = max(risk, ALARM_RISK)
         return {"risk": round(risk), "label": label, "confidence": round(confidence, 2),
-                "rule_alarm": rule_alarm, "ai_alarm": bool(ai_alarm)}
+                "rule_alarm": rule_alarm, "gas_alarm": gas_alarm, "ai_alarm": bool(ai_alarm)}
 
     def ask_model(self):
         """최근 30초의 특징을 모델에 넣어 (상황, 확신도, 위험도)를 구한다."""
@@ -128,10 +128,10 @@ def main():
         client.publish(f"risk/{zone}", json.dumps({"zone": zone, "ts": message["ts"], **result}))
 
         # 답이나 경보가 바뀔 때만 화면에 보여 준다.
-        state = (result["label"], result["rule_alarm"], result["ai_alarm"])
+        state = (result["label"], result["rule_alarm"], result["gas_alarm"], result["ai_alarm"])
         if shown.get(zone) != state:
             shown[zone] = state
-            alarms = [name for name, on in [("규칙", state[1]), ("AI", state[2])] if on]
+            alarms = [name for name, on in [("화재 규칙", state[1]), ("가스 규칙", state[2]), ("AI", state[3])] if on]
             print(f"{monitor.rule.t:4.0f}초  구역 {zone}: {result['label']:<13} 위험도 {result['risk']:3d}"
                   f"  확신도 {result['confidence']:.2f}  경보: {', '.join(alarms) or '없음'}", flush=True)
 

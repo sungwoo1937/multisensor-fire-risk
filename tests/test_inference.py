@@ -4,7 +4,7 @@ import pytest
 from sklearn.ensemble import RandomForestClassifier
 
 from alarm import HOLD_S, hold_alarm
-from baseline import THRESHOLDS, fire_alarm
+from baseline import THRESHOLDS, LiveRule, fire_alarm
 from dataset import make_hard_runs
 from features import FEATURES, make_windows
 from inference import ALARM_RISK, NodeMonitor
@@ -85,8 +85,10 @@ def test_rule_alarm_continues_when_ai_fails(fire_run):
             raise RuntimeError("모델 고장")
 
     results = feed(BrokenModel(), fire_run[fire_run["node"] == "A1"].to_dict("records"))
-    rule = fire_alarm(fire_run, THRESHOLDS, min_sensors=2)
-    alarm_ts = fire_run.loc[rule & (fire_run["node"] == "A1"), "ts"].tolist()
+    # 규칙이 울려야 하는 시각을 LiveRule로 따로 구한다.
+    live = LiveRule()
+    alarms = {row["ts"]: live.update(row) for row in fire_run[fire_run["node"] == "A1"].to_dict("records")}
+    alarm_ts = [ts for ts, alarm in alarms.items() if alarm and any(alarm.values())]
     # 규칙이 울리는 때에만 메시지가 나가고, 위험도는 90 이상이다. 그 밖에는 "안전"이라고 하지 않는다.
     assert list(results) == alarm_ts and alarm_ts
     assert all(r["label"] == "unknown" and r["risk"] >= ALARM_RISK for r in results.values())
